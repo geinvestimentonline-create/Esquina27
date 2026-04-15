@@ -3,20 +3,35 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: Galpão 27 Stock Control API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: auth
+    description: Authentication
+  - name: users
+    description: User management
+  - name: products
+    description: Product management
+  - name: variations
+    description: Product variations
+  - name: movements
+    description: Stock movements
+  - name: history
+    description: Activity history
+  - name: dashboard
+    description: Dashboard summaries
+  - name: sku-links
+    description: SKU linking
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,6 +39,682 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /auth/login:
+    post:
+      operationId: login
+      tags: [auth]
+      summary: Login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginBody"
+      responses:
+        "200":
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "401":
+          description: Invalid credentials
+
+  /auth/logout:
+    post:
+      operationId: logout
+      tags: [auth]
+      summary: Logout
+      responses:
+        "200":
+          description: Logged out
+
+  /auth/me:
+    get:
+      operationId: getCurrentUser
+      tags: [auth]
+      summary: Get current user
+      responses:
+        "200":
+          description: Current user info
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401":
+          description: Not authenticated
+
+  /users:
+    get:
+      operationId: listUsers
+      tags: [users]
+      summary: List all users
+      responses:
+        "200":
+          description: Users list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/User"
+    post:
+      operationId: createUser
+      tags: [users]
+      summary: Create a user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateUserBody"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+
+  /users/{id}:
+    get:
+      operationId: getUser
+      tags: [users]
+      summary: Get user by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: User
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "404":
+          description: Not found
+    patch:
+      operationId: updateUser
+      tags: [users]
+      summary: Update user
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateUserBody"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+    delete:
+      operationId: deleteUser
+      tags: [users]
+      summary: Delete user
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+
+  /users/{id}/permissions:
+    get:
+      operationId: getUserPermissions
+      tags: [users]
+      summary: Get user permissions
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Permissions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserPermissions"
+    put:
+      operationId: setUserPermissions
+      tags: [users]
+      summary: Set user permissions
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetUserPermissionsBody"
+      responses:
+        "200":
+          description: Permissions updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserPermissions"
+
+  /products:
+    get:
+      operationId: listProducts
+      tags: [products]
+      summary: List products
+      parameters:
+        - name: search
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: sortBy
+          in: query
+          schema:
+            type: string
+        - name: sortOrder
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Products list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductListResponse"
+    post:
+      operationId: createProduct
+      tags: [products]
+      summary: Create product
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateProductBody"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Product"
+
+  /products/{id}:
+    get:
+      operationId: getProduct
+      tags: [products]
+      summary: Get product by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Product
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Product"
+        "404":
+          description: Not found
+    patch:
+      operationId: updateProduct
+      tags: [products]
+      summary: Update product
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProductBody"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Product"
+    delete:
+      operationId: deleteProduct
+      tags: [products]
+      summary: Delete product
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+
+  /products/{id}/image:
+    post:
+      operationId: uploadProductImage
+      tags: [products]
+      summary: Upload product cover image (base64)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UploadImageBody"
+      responses:
+        "200":
+          description: Image uploaded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Product"
+    delete:
+      operationId: deleteProductImage
+      tags: [products]
+      summary: Remove product cover image
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Image removed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Product"
+
+  /products/{id}/variations:
+    get:
+      operationId: listProductVariations
+      tags: [variations]
+      summary: List variations for a product
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Variations
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ProductVariation"
+    post:
+      operationId: createProductVariation
+      tags: [variations]
+      summary: Create a variation for a product
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateVariationBody"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductVariation"
+
+  /variations:
+    get:
+      operationId: listAllVariations
+      tags: [variations]
+      summary: List all variations (for inventory table)
+      parameters:
+        - name: search
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: sortBy
+          in: query
+          schema:
+            type: string
+        - name: sortOrder
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: All variations
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VariationListResponse"
+
+  /variations/{id}:
+    get:
+      operationId: getVariation
+      tags: [variations]
+      summary: Get variation by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Variation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductVariation"
+        "404":
+          description: Not found
+    patch:
+      operationId: updateVariation
+      tags: [variations]
+      summary: Update variation
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateVariationBody"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductVariation"
+    delete:
+      operationId: deleteVariation
+      tags: [variations]
+      summary: Delete variation
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+
+  /variations/scan:
+    get:
+      operationId: scanVariation
+      tags: [variations]
+      summary: Look up a variation by barcode or SKU
+      parameters:
+        - name: code
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Found variation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductVariation"
+        "404":
+          description: Not found
+
+  /movements:
+    get:
+      operationId: listMovements
+      tags: [movements]
+      summary: List stock movements
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: variationId
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Movements
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MovementListResponse"
+    post:
+      operationId: createMovement
+      tags: [movements]
+      summary: Create stock movement (entry or exit)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateMovementBody"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Movement"
+
+  /history:
+    get:
+      operationId: listHistory
+      tags: [history]
+      summary: List activity history
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+        - name: limit
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: History
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HistoryListResponse"
+
+  /dashboard/summary:
+    get:
+      operationId: getDashboardSummary
+      tags: [dashboard]
+      summary: Get dashboard summary stats
+      responses:
+        "200":
+          description: Summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardSummary"
+
+  /dashboard/recent-activity:
+    get:
+      operationId: getRecentActivity
+      tags: [dashboard]
+      summary: Get recent activity
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Recent activity
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ActivityItem"
+
+  /dashboard/top-products:
+    get:
+      operationId: getTopProducts
+      tags: [dashboard]
+      summary: Get top-selling products
+      parameters:
+        - name: period
+          in: query
+          schema:
+            type: string
+            enum: [today, month]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Top products
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TopProduct"
+
+  /dashboard/low-stock:
+    get:
+      operationId: getLowStockItems
+      tags: [dashboard]
+      summary: Get low stock items
+      responses:
+        "200":
+          description: Low stock items
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ProductVariation"
+
+  /sku-links:
+    get:
+      operationId: listSkuLinks
+      tags: [sku-links]
+      summary: List SKU links
+      responses:
+        "200":
+          description: SKU links
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SkuLink"
+    post:
+      operationId: createSkuLink
+      tags: [sku-links]
+      summary: Link an external SKU to a variation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSkuLinkBody"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkuLink"
+
+  /sku-links/{id}:
+    delete:
+      operationId: deleteSkuLink
+      tags: [sku-links]
+      summary: Delete SKU link
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+
 components:
   schemas:
     HealthStatus:
@@ -34,3 +725,587 @@ components:
       required:
         - status
 
+    LoginBody:
+      type: object
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+      required:
+        - username
+        - password
+
+    AuthResponse:
+      type: object
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+      required:
+        - user
+
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+        username:
+          type: string
+        name:
+          type: string
+        role:
+          type: string
+          enum: [master, limited]
+        createdAt:
+          type: string
+      required:
+        - id
+        - username
+        - name
+        - role
+        - createdAt
+
+    CreateUserBody:
+      type: object
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+        name:
+          type: string
+        role:
+          type: string
+          enum: [master, limited]
+      required:
+        - username
+        - password
+        - name
+        - role
+
+    UpdateUserBody:
+      type: object
+      properties:
+        name:
+          type: string
+        password:
+          type: string
+        role:
+          type: string
+          enum: [master, limited]
+
+    UserPermissions:
+      type: object
+      properties:
+        userId:
+          type: integer
+        quickScan:
+          type: boolean
+        cameraScan:
+          type: boolean
+        manualMovement:
+          type: boolean
+        productRegistration:
+          type: boolean
+        photoManagement:
+          type: boolean
+        skuLinking:
+          type: boolean
+        csvExport:
+          type: boolean
+        qrPrinting:
+          type: boolean
+        editProduct:
+          type: boolean
+        deleteProduct:
+          type: boolean
+        stockConsultation:
+          type: boolean
+        backups:
+          type: boolean
+      required:
+        - userId
+        - quickScan
+        - cameraScan
+        - manualMovement
+        - productRegistration
+        - photoManagement
+        - skuLinking
+        - csvExport
+        - qrPrinting
+        - editProduct
+        - deleteProduct
+        - stockConsultation
+        - backups
+
+    SetUserPermissionsBody:
+      type: object
+      properties:
+        quickScan:
+          type: boolean
+        cameraScan:
+          type: boolean
+        manualMovement:
+          type: boolean
+        productRegistration:
+          type: boolean
+        photoManagement:
+          type: boolean
+        skuLinking:
+          type: boolean
+        csvExport:
+          type: boolean
+        qrPrinting:
+          type: boolean
+        editProduct:
+          type: boolean
+        deleteProduct:
+          type: boolean
+        stockConsultation:
+          type: boolean
+        backups:
+          type: boolean
+
+    Product:
+      type: object
+      properties:
+        id:
+          type: integer
+        code:
+          type: string
+        name:
+          type: string
+        color:
+          type: string
+        imageUrl:
+          type: ["string", "null"]
+        lowStockThreshold:
+          type: integer
+        createdAt:
+          type: string
+        updatedAt:
+          type: string
+        variationCount:
+          type: integer
+        totalStock:
+          type: integer
+      required:
+        - id
+        - code
+        - name
+        - color
+        - imageUrl
+        - lowStockThreshold
+        - createdAt
+        - updatedAt
+        - variationCount
+        - totalStock
+
+    ProductListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Product"
+        total:
+          type: integer
+        page:
+          type: integer
+        limit:
+          type: integer
+      required:
+        - items
+        - total
+        - page
+        - limit
+
+    CreateProductBody:
+      type: object
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+        color:
+          type: string
+        lowStockThreshold:
+          type: integer
+      required:
+        - code
+        - name
+        - color
+
+    UpdateProductBody:
+      type: object
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+        color:
+          type: string
+        lowStockThreshold:
+          type: integer
+
+    UploadImageBody:
+      type: object
+      properties:
+        imageData:
+          type: string
+        mimeType:
+          type: string
+      required:
+        - imageData
+        - mimeType
+
+    ProductVariation:
+      type: object
+      properties:
+        id:
+          type: integer
+        productId:
+          type: integer
+        size:
+          type: string
+        sku:
+          type: string
+        externalSku:
+          type: ["string", "null"]
+        quantity:
+          type: integer
+        status:
+          type: string
+          enum: [healthy, low, zero]
+        productCode:
+          type: string
+        productName:
+          type: string
+        productColor:
+          type: string
+        productImageUrl:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+        updatedAt:
+          type: string
+      required:
+        - id
+        - productId
+        - size
+        - sku
+        - externalSku
+        - quantity
+        - status
+        - productCode
+        - productName
+        - productColor
+        - productImageUrl
+        - createdAt
+        - updatedAt
+
+    VariationListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProductVariation"
+        total:
+          type: integer
+        page:
+          type: integer
+        limit:
+          type: integer
+      required:
+        - items
+        - total
+        - page
+        - limit
+
+    CreateVariationBody:
+      type: object
+      properties:
+        size:
+          type: string
+        quantity:
+          type: integer
+        externalSku:
+          type: string
+        mode:
+          type: string
+          enum: [add, replace]
+      required:
+        - size
+
+    UpdateVariationBody:
+      type: object
+      properties:
+        size:
+          type: string
+        quantity:
+          type: integer
+        externalSku:
+          type: string
+
+    Movement:
+      type: object
+      properties:
+        id:
+          type: integer
+        variationId:
+          type: integer
+        userId:
+          type: integer
+        type:
+          type: string
+          enum: [entry, exit]
+        quantity:
+          type: integer
+        note:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+        variationSku:
+          type: string
+        productName:
+          type: string
+        productColor:
+          type: string
+        productCode:
+          type: string
+        size:
+          type: string
+        userName:
+          type: string
+      required:
+        - id
+        - variationId
+        - userId
+        - type
+        - quantity
+        - note
+        - createdAt
+        - variationSku
+        - productName
+        - productColor
+        - productCode
+        - size
+        - userName
+
+    MovementListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Movement"
+        total:
+          type: integer
+        page:
+          type: integer
+        limit:
+          type: integer
+      required:
+        - items
+        - total
+        - page
+        - limit
+
+    CreateMovementBody:
+      type: object
+      properties:
+        variationId:
+          type: integer
+        type:
+          type: string
+          enum: [entry, exit]
+        quantity:
+          type: integer
+        note:
+          type: string
+      required:
+        - variationId
+        - type
+        - quantity
+
+    HistoryItem:
+      type: object
+      properties:
+        id:
+          type: integer
+        action:
+          type: string
+        userId:
+          type: integer
+        userName:
+          type: string
+        variationId:
+          type: ["integer", "null"]
+        variationSku:
+          type: ["string", "null"]
+        productName:
+          type: ["string", "null"]
+        productColor:
+          type: ["string", "null"]
+        size:
+          type: ["string", "null"]
+        quantity:
+          type: ["integer", "null"]
+        note:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+      required:
+        - id
+        - action
+        - userId
+        - userName
+        - variationId
+        - variationSku
+        - productName
+        - productColor
+        - size
+        - quantity
+        - note
+        - createdAt
+
+    HistoryListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/HistoryItem"
+        total:
+          type: integer
+        page:
+          type: integer
+        limit:
+          type: integer
+      required:
+        - items
+        - total
+        - page
+        - limit
+
+    DashboardSummary:
+      type: object
+      properties:
+        totalProducts:
+          type: integer
+        totalVariations:
+          type: integer
+        totalUnits:
+          type: integer
+        lowStockCount:
+          type: integer
+        zeroStockCount:
+          type: integer
+        unitsSoldToday:
+          type: integer
+        unitsSoldMonth:
+          type: integer
+      required:
+        - totalProducts
+        - totalVariations
+        - totalUnits
+        - lowStockCount
+        - zeroStockCount
+        - unitsSoldToday
+        - unitsSoldMonth
+
+    ActivityItem:
+      type: object
+      properties:
+        id:
+          type: integer
+        action:
+          type: string
+        userName:
+          type: string
+        productName:
+          type: ["string", "null"]
+        productColor:
+          type: ["string", "null"]
+        size:
+          type: ["string", "null"]
+        quantity:
+          type: ["integer", "null"]
+        note:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+      required:
+        - id
+        - action
+        - userName
+        - productName
+        - productColor
+        - size
+        - quantity
+        - note
+        - createdAt
+
+    TopProduct:
+      type: object
+      properties:
+        productId:
+          type: integer
+        productName:
+          type: string
+        productCode:
+          type: string
+        productColor:
+          type: string
+        productImageUrl:
+          type: ["string", "null"]
+        totalSold:
+          type: integer
+      required:
+        - productId
+        - productName
+        - productCode
+        - productColor
+        - productImageUrl
+        - totalSold
+
+    SkuLink:
+      type: object
+      properties:
+        id:
+          type: integer
+        variationId:
+          type: integer
+        externalSku:
+          type: string
+        variationSku:
+          type: string
+        productName:
+          type: string
+        productColor:
+          type: string
+        size:
+          type: string
+        createdAt:
+          type: string
+      required:
+        - id
+        - variationId
+        - externalSku
+        - variationSku
+        - productName
+        - productColor
+        - size
+        - createdAt
+
+    CreateSkuLinkBody:
+      type: object
+      properties:
+        variationId:
+          type: integer
+        externalSku:
+          type: string
+      required:
+        - variationId
+        - externalSku
