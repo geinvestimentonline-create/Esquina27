@@ -264,8 +264,8 @@ export default function ImportPage() {
                 {showErrors && (
                   <div className="mt-2 max-h-48 overflow-y-auto space-y-1">
                     {result.errors.map((e, i) => (
-                      <div key={i} className="text-xs bg-amber-50 border border-amber-200 rounded px-3 py-2">
-                        <span className="font-mono font-bold">Linha {e.row}:</span> {e.message}
+                      <div key={i} className="text-xs bg-amber-900/25 border border-amber-500/40 rounded px-3 py-2 text-amber-200">
+                        <span className="font-mono font-bold text-amber-100">Linha {e.row}:</span> {e.message}
                       </div>
                     ))}
                   </div>
