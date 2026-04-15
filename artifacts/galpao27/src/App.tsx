@@ -19,6 +19,7 @@ import SkuLinksPage from "@/pages/sku-links";
 import PhotosPage from "@/pages/photos";
 import UsersPage from "@/pages/users";
 import SettingsPage from "@/pages/settings";
+import ImportPage from "@/pages/import";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -64,6 +65,7 @@ function AppRoutes() {
         <Route path="/photos" component={PhotosPage} />
         <Route path="/users" component={UsersPage} />
         <Route path="/settings" component={SettingsPage} />
+        <Route path="/import" component={ImportPage} />
         <Route component={NotFound} />
       </Switch>
     </Layout>

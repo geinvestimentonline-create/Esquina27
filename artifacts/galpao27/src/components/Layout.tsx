@@ -20,7 +20,7 @@ import {
   Menu,
   X,
   Lock,
-  ChevronRight,
+  FileUp,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -57,6 +57,7 @@ const navItems: NavItem[] = [
   { label: "Alertas", href: "/alerts", icon: <AlertTriangle size={18} /> },
   { label: "Vincular SKU", href: "/sku-links", icon: <Link2 size={18} />, permission: "skuLinking" },
   { label: "Fotos", href: "/photos", icon: <Image size={18} />, permission: "photoManagement" },
+  { label: "Importar CSV", href: "/import", icon: <FileUp size={18} />, permission: "productRegistration" },
   { label: "Usuários", href: "/users", icon: <Users size={18} />, masterOnly: true },
   { label: "Configurações", href: "/settings", icon: <Settings size={18} /> },
 ];

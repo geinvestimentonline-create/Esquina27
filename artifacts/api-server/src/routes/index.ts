@@ -8,12 +8,14 @@ import movementsRouter from "./movements";
 import dashboardRouter from "./dashboard";
 import historyRouter from "./history";
 import skuLinksRouter from "./sku-links";
+import importRouter from "./import";
 
 const router: IRouter = Router();
 
 router.use(healthRouter);
 router.use(authRouter);
 router.use(usersRouter);
+router.use(importRouter);
 router.use(productsRouter);
 router.use(variationsRouter);
 router.use(movementsRouter);
