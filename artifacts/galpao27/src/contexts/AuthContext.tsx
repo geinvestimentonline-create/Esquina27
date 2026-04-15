@@ -15,6 +15,8 @@ interface UserPermissions {
   deleteProduct: boolean;
   stockConsultation: boolean;
   backups: boolean;
+  stockLookup: boolean;
+  mobileView: boolean;
 }
 
 interface CurrentUser {

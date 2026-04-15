@@ -129,6 +129,8 @@ export const GetUserPermissionsResponse = zod.object({
   deleteProduct: zod.boolean(),
   stockConsultation: zod.boolean(),
   backups: zod.boolean(),
+  stockLookup: zod.boolean(),
+  mobileView: zod.boolean(),
 });
 
 /**
@@ -151,6 +153,8 @@ export const SetUserPermissionsBody = zod.object({
   deleteProduct: zod.boolean().optional(),
   stockConsultation: zod.boolean().optional(),
   backups: zod.boolean().optional(),
+  stockLookup: zod.boolean().optional(),
+  mobileView: zod.boolean().optional(),
 });
 
 export const SetUserPermissionsResponse = zod.object({
@@ -167,6 +171,8 @@ export const SetUserPermissionsResponse = zod.object({
   deleteProduct: zod.boolean(),
   stockConsultation: zod.boolean(),
   backups: zod.boolean(),
+  stockLookup: zod.boolean(),
+  mobileView: zod.boolean(),
 });
 
 /**

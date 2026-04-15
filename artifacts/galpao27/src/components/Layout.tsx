@@ -48,6 +48,8 @@ interface NavItem {
     deleteProduct: boolean;
     stockConsultation: boolean;
     backups: boolean;
+    stockLookup: boolean;
+    mobileView: boolean;
   };
   masterOnly?: boolean;
 }
@@ -56,7 +58,7 @@ const navItems: NavItem[] = [
   { label: "Dashboard", href: "/", icon: <LayoutDashboard size={18} /> },
   { label: "Scanner Rápido", href: "/scan", icon: <ScanLine size={18} />, permission: "quickScan" },
   { label: "Scanner Câmera", href: "/camera-scan", icon: <Camera size={18} />, permission: "cameraScan" },
-  { label: "Consultar SKU", href: "/lookup", icon: <Search size={18} /> },
+  { label: "Consultar SKU", href: "/lookup", icon: <Search size={18} />, permission: "stockLookup" },
   { label: "Movimentação", href: "/movements", icon: <PackagePlus size={18} />, permission: "manualMovement" },
   { label: "Cadastro", href: "/products", icon: <Package size={18} />, permission: "productRegistration" },
   { label: "Estoque", href: "/inventory", icon: <ClipboardList size={18} />, permission: "stockConsultation" },
@@ -68,7 +70,7 @@ const navItems: NavItem[] = [
   { label: "Fotos", href: "/photos", icon: <Image size={18} />, permission: "photoManagement" },
   { label: "Importar CSV", href: "/import", icon: <FileUp size={18} />, permission: "productRegistration" },
   { label: "Etiquetas em Lote", href: "/labels-batch", icon: <Tag size={18} />, permission: "qrPrinting" },
-  { label: "Modo Operador", href: "/mobile", icon: <Smartphone size={18} /> },
+  { label: "Modo Operador", href: "/mobile", icon: <Smartphone size={18} />, permission: "mobileView" },
   { label: "Produtos Master", href: "/master-products", icon: <ShieldAlert size={18} />, masterOnly: true },
   { label: "Usuários", href: "/users", icon: <Users size={18} />, masterOnly: true },
   { label: "Configurações", href: "/settings", icon: <Settings size={18} /> },

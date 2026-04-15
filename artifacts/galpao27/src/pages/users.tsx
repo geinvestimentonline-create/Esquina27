@@ -27,6 +27,8 @@ const PERMISSIONS = [
   { key: "deleteProduct", label: "Excluir Produto" },
   { key: "stockConsultation", label: "Consultar Estoque" },
   { key: "backups", label: "Backups" },
+  { key: "stockLookup", label: "Consultar SKU (sem movimentação)" },
+  { key: "mobileView", label: "Modo Operador (tela mobile)" },
 ] as const;
 
 function PermissionsPanel({ userId }: { userId: number }) {

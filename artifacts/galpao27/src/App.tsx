@@ -4,6 +4,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import Layout from "@/components/Layout";
+import { ShieldOff } from "lucide-react";
 import NotFound from "@/pages/not-found";
 
 import LoginPage from "@/pages/login";
@@ -36,6 +37,39 @@ const queryClient = new QueryClient({
   },
 });
 
+type PermissionKey =
+  | "quickScan" | "cameraScan" | "manualMovement" | "productRegistration"
+  | "photoManagement" | "skuLinking" | "csvExport" | "qrPrinting"
+  | "editProduct" | "deleteProduct" | "stockConsultation" | "backups"
+  | "stockLookup" | "mobileView";
+
+function AccessDenied() {
+  return (
+    <div className="flex flex-col items-center justify-center min-h-[60vh] gap-4 text-center px-6">
+      <ShieldOff size={48} className="text-muted-foreground opacity-40" />
+      <h2 className="text-xl font-bold text-foreground">Acesso restrito</h2>
+      <p className="text-muted-foreground text-sm max-w-xs">
+        Você não tem permissão para acessar esta página. Fale com o administrador para liberar o acesso.
+      </p>
+    </div>
+  );
+}
+
+function Guard({
+  permission,
+  masterOnly,
+  children,
+}: {
+  permission?: PermissionKey;
+  masterOnly?: boolean;
+  children: React.ReactNode;
+}) {
+  const { isMaster, hasPermission } = useAuth();
+  if (masterOnly && !isMaster) return <AccessDenied />;
+  if (permission && !isMaster && !hasPermission(permission)) return <AccessDenied />;
+  return <>{children}</>;
+}
+
 function AppRoutes() {
   const [location] = useLocation();
   const { user, loading } = useAuth();
@@ -60,24 +94,50 @@ function AppRoutes() {
     <Layout>
       <Switch>
         <Route path="/" component={DashboardPage} />
-        <Route path="/scan" component={ScanPage} />
-        <Route path="/camera-scan" component={CameraScanPage} />
-        <Route path="/movements" component={MovementsPage} />
-        <Route path="/products" component={ProductsPage} />
-        <Route path="/inventory" component={InventoryPage} />
+        <Route path="/scan">
+          <Guard permission="quickScan"><ScanPage /></Guard>
+        </Route>
+        <Route path="/camera-scan">
+          <Guard permission="cameraScan"><CameraScanPage /></Guard>
+        </Route>
+        <Route path="/lookup">
+          <Guard permission="stockLookup"><LookupPage /></Guard>
+        </Route>
+        <Route path="/movements">
+          <Guard permission="manualMovement"><MovementsPage /></Guard>
+        </Route>
+        <Route path="/products">
+          <Guard permission="productRegistration"><ProductsPage /></Guard>
+        </Route>
+        <Route path="/inventory">
+          <Guard permission="stockConsultation"><InventoryPage /></Guard>
+        </Route>
         <Route path="/history" component={HistoryPage} />
         <Route path="/alerts" component={AlertsPage} />
-        <Route path="/sku-links" component={SkuLinksPage} />
-        <Route path="/photos" component={PhotosPage} />
-        <Route path="/users" component={UsersPage} />
-        <Route path="/settings" component={SettingsPage} />
-        <Route path="/import" component={ImportPage} />
+        <Route path="/sku-links">
+          <Guard permission="skuLinking"><SkuLinksPage /></Guard>
+        </Route>
+        <Route path="/photos">
+          <Guard permission="photoManagement"><PhotosPage /></Guard>
+        </Route>
+        <Route path="/import">
+          <Guard permission="productRegistration"><ImportPage /></Guard>
+        </Route>
+        <Route path="/labels-batch">
+          <Guard permission="qrPrinting"><LabelsBatchPage /></Guard>
+        </Route>
+        <Route path="/mobile">
+          <Guard permission="mobileView"><MobilePage /></Guard>
+        </Route>
         <Route path="/billing" component={BillingPage} />
         <Route path="/pricing" component={PricingPage} />
-        <Route path="/master-products" component={MasterProductsPage} />
-        <Route path="/lookup" component={LookupPage} />
-        <Route path="/labels-batch" component={LabelsBatchPage} />
-        <Route path="/mobile" component={MobilePage} />
+        <Route path="/settings" component={SettingsPage} />
+        <Route path="/users">
+          <Guard masterOnly><UsersPage /></Guard>
+        </Route>
+        <Route path="/master-products">
+          <Guard masterOnly><MasterProductsPage /></Guard>
+        </Route>
         <Route component={NotFound} />
       </Switch>
     </Layout>

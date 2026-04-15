@@ -19,4 +19,6 @@ export interface SetUserPermissionsBody {
   deleteProduct?: boolean;
   stockConsultation?: boolean;
   backups?: boolean;
+  stockLookup?: boolean;
+  mobileView?: boolean;
 }

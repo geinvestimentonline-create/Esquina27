@@ -823,6 +823,10 @@ components:
           type: boolean
         backups:
           type: boolean
+        stockLookup:
+          type: boolean
+        mobileView:
+          type: boolean
       required:
         - userId
         - quickScan
@@ -837,6 +841,8 @@ components:
         - deleteProduct
         - stockConsultation
         - backups
+        - stockLookup
+        - mobileView
 
     SetUserPermissionsBody:
       type: object
@@ -864,6 +870,10 @@ components:
         stockConsultation:
           type: boolean
         backups:
+          type: boolean
+        stockLookup:
+          type: boolean
+        mobileView:
           type: boolean
 
     Product:

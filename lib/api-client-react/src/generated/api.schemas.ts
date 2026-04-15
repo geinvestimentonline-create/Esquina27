@@ -76,6 +76,8 @@ export interface UserPermissions {
   deleteProduct: boolean;
   stockConsultation: boolean;
   backups: boolean;
+  stockLookup: boolean;
+  mobileView: boolean;
 }
 
 export interface SetUserPermissionsBody {
@@ -91,6 +93,8 @@ export interface SetUserPermissionsBody {
   deleteProduct?: boolean;
   stockConsultation?: boolean;
   backups?: boolean;
+  stockLookup?: boolean;
+  mobileView?: boolean;
 }
 
 export interface Product {

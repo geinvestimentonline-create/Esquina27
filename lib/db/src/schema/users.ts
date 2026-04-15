@@ -27,6 +27,8 @@ export const userPermissionsTable = pgTable("user_permissions", {
   deleteProduct: boolean("delete_product").notNull().default(false),
   stockConsultation: boolean("stock_consultation").notNull().default(true),
   backups: boolean("backups").notNull().default(false),
+  stockLookup: boolean("stock_lookup").notNull().default(true),
+  mobileView: boolean("mobile_view").notNull().default(true),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
 
