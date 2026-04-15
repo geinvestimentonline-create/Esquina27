@@ -23,6 +23,7 @@ import {
   FileUp,
   Receipt,
   Calculator,
+  ShieldAlert,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -62,6 +63,7 @@ const navItems: NavItem[] = [
   { label: "Vincular SKU", href: "/sku-links", icon: <Link2 size={18} />, permission: "skuLinking" },
   { label: "Fotos", href: "/photos", icon: <Image size={18} />, permission: "photoManagement" },
   { label: "Importar CSV", href: "/import", icon: <FileUp size={18} />, permission: "productRegistration" },
+  { label: "Produtos Master", href: "/master-products", icon: <ShieldAlert size={18} />, masterOnly: true },
   { label: "Usuários", href: "/users", icon: <Users size={18} />, masterOnly: true },
   { label: "Configurações", href: "/settings", icon: <Settings size={18} /> },
 ];

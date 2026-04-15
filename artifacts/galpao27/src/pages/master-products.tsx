@@ -1,0 +1,304 @@
+import { useState } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "@/contexts/AuthContext";
+import { useToast } from "@/hooks/use-toast";
+import { useLocation } from "wouter";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { Search, ShieldAlert, Pencil, Check, X, TrendingUp, DollarSign, PackageSearch } from "lucide-react";
+
+async function apiFetch(url: string, options: RequestInit = {}) {
+  const res = await fetch(url, {
+    ...options,
+    headers: { "Content-Type": "application/json", ...options.headers },
+    credentials: "include",
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw Object.assign(new Error(data.error ?? "Erro"), { response: { data } });
+  }
+  return res.json();
+}
+
+function toReal(cents: number): string {
+  return (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+}
+
+function parseCents(val: string): number {
+  const cleaned = val.replace(/[^\d,]/g, "").replace(",", ".");
+  const n = parseFloat(cleaned);
+  return isNaN(n) ? 0 : Math.round(n * 100);
+}
+
+interface Variation {
+  id: number;
+  sku: string;
+  size: string;
+  quantity: number;
+  costPriceCents: number;
+  salePriceCents: number;
+}
+
+interface Product {
+  id: number;
+  code: string;
+  name: string;
+  color: string;
+  imageUrl: string | null;
+  variations: Variation[];
+}
+
+export default function MasterProductsPage() {
+  const { user } = useAuth();
+  const { toast } = useToast();
+  const [, navigate] = useLocation();
+  const qc = useQueryClient();
+
+  const [search, setSearch] = useState("");
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editField, setEditField] = useState<"cost" | "sale" | null>(null);
+  const [editValue, setEditValue] = useState("");
+
+  if (user?.role !== "master") {
+    return (
+      <div className="p-10 flex flex-col items-center gap-4 text-center">
+        <ShieldAlert size={40} className="text-red-400" />
+        <p className="text-lg font-semibold text-white">Acesso restrito</p>
+        <p className="text-muted-foreground text-sm">Esta página é exclusiva para o usuário master.</p>
+        <Button onClick={() => navigate("/")} variant="outline" size="sm">Voltar ao início</Button>
+      </div>
+    );
+  }
+
+  const { data: products = [], isLoading } = useQuery<Product[]>({
+    queryKey: ["master-products"],
+    queryFn: () => apiFetch("/api/pricing/products"),
+  });
+
+  const saveMutation = useMutation({
+    mutationFn: ({ id, costPriceCents, salePriceCents }: { id: number; costPriceCents?: number; salePriceCents?: number }) =>
+      apiFetch(`/api/pricing/variation/${id}`, { method: "PATCH", body: JSON.stringify({ costPriceCents, salePriceCents }) }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["master-products"] });
+      qc.invalidateQueries({ queryKey: ["pricing-products"] });
+      setEditingId(null); setEditField(null);
+      toast({ title: "Preço atualizado!" });
+    },
+    onError: () => toast({ title: "Erro ao salvar", variant: "destructive" }),
+  });
+
+  function startEdit(v: Variation, field: "cost" | "sale") {
+    setEditingId(v.id);
+    setEditField(field);
+    const val = field === "cost" ? v.costPriceCents : v.salePriceCents;
+    setEditValue((val / 100).toFixed(2).replace(".", ","));
+  }
+
+  function commitEdit(v: Variation) {
+    const cents = parseCents(editValue);
+    if (editField === "cost")  saveMutation.mutate({ id: v.id, costPriceCents: cents });
+    if (editField === "sale")  saveMutation.mutate({ id: v.id, salePriceCents: cents });
+  }
+
+  function cancelEdit() { setEditingId(null); setEditField(null); }
+
+  const filtered = products.filter(p => {
+    if (!search.trim()) return true;
+    const q = search.toLowerCase();
+    return p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q) ||
+           p.color.toLowerCase().includes(q) || p.variations.some(v => v.sku.toLowerCase().includes(q));
+  });
+
+  const totalSkus      = products.flatMap(p => p.variations).length;
+  const totalUnits     = products.flatMap(p => p.variations).reduce((s, v) => s + v.quantity, 0);
+  const totalCostStock = products.flatMap(p => p.variations).reduce((s, v) => s + v.costPriceCents * v.quantity, 0);
+  const totalSaleStock = products.flatMap(p => p.variations).reduce((s, v) => s + v.salePriceCents * v.quantity, 0);
+  const withCost = products.flatMap(p => p.variations).filter(v => v.costPriceCents > 0).length;
+  const withSale = products.flatMap(p => p.variations).filter(v => v.salePriceCents > 0).length;
+
+  return (
+    <div className="p-6 space-y-5">
+      {/* Header */}
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-white flex items-center gap-2">
+            <ShieldAlert size={20} className="text-indigo-400" /> Produtos — Visão Master
+          </h1>
+          <p className="text-muted-foreground text-sm mt-0.5">
+            Todos os produtos com custo e preço de venda. Visível apenas para o administrador.
+          </p>
+        </div>
+      </div>
+
+      {/* Summary cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="bg-card border border-border rounded-xl p-4">
+          <p className="text-muted-foreground text-xs mb-1">Total SKUs</p>
+          <p className="text-2xl font-bold text-white">{totalSkus}</p>
+          <p className="text-xs text-muted-foreground">{products.length} produtos</p>
+        </div>
+        <div className="bg-card border border-border rounded-xl p-4">
+          <p className="text-muted-foreground text-xs mb-1">Total em Estoque</p>
+          <p className="text-2xl font-bold text-white">{totalUnits}</p>
+          <p className="text-xs text-muted-foreground">unidades</p>
+        </div>
+        <div className="bg-card border border-border rounded-xl p-4">
+          <div className="flex items-center gap-1.5 mb-1">
+            <DollarSign size={12} className="text-red-400" />
+            <p className="text-muted-foreground text-xs">Custo Total em Estoque</p>
+          </div>
+          <p className="text-xl font-bold text-red-300">{toReal(totalCostStock)}</p>
+          <p className="text-xs text-muted-foreground">{withCost}/{totalSkus} SKUs com custo</p>
+        </div>
+        <div className="bg-card border border-border rounded-xl p-4">
+          <div className="flex items-center gap-1.5 mb-1">
+            <TrendingUp size={12} className="text-green-400" />
+            <p className="text-muted-foreground text-xs">Valor de Venda em Estoque</p>
+          </div>
+          <p className="text-xl font-bold text-green-300">{toReal(totalSaleStock)}</p>
+          <p className="text-xs text-muted-foreground">{withSale}/{totalSkus} SKUs com preço</p>
+        </div>
+      </div>
+
+      {/* Search */}
+      <div className="relative">
+        <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+        <Input className="pl-9" placeholder="Buscar produto, código, cor ou SKU..."
+          value={search} onChange={e => setSearch(e.target.value)} />
+      </div>
+
+      {/* Table */}
+      {isLoading ? (
+        <div className="text-center py-16 text-muted-foreground text-sm">Carregando produtos...</div>
+      ) : filtered.length === 0 ? (
+        <div className="flex flex-col items-center gap-3 py-16 text-center">
+          <PackageSearch size={36} className="text-muted-foreground/40" />
+          <p className="text-muted-foreground text-sm">{search ? "Nenhum produto encontrado." : "Nenhum produto cadastrado."}</p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {filtered.map(product => {
+            const prodCost = product.variations.reduce((s, v) => s + v.costPriceCents * v.quantity, 0);
+            const prodSale = product.variations.reduce((s, v) => s + v.salePriceCents * v.quantity, 0);
+
+            return (
+              <div key={product.id} className="bg-card border border-border rounded-xl overflow-hidden">
+                <div className="px-4 py-3 bg-muted/20 border-b border-border flex items-center gap-3 flex-wrap">
+                  <div className="flex-1 min-w-0">
+                    <span className="font-semibold text-white text-sm">{product.name}</span>
+                    <span className="text-muted-foreground text-xs ml-2">#{product.code} · {product.color}</span>
+                  </div>
+                  <div className="flex items-center gap-4 text-xs shrink-0">
+                    <span className="text-muted-foreground">
+                      Custo estoque: <span className="text-red-300 font-semibold">{toReal(prodCost)}</span>
+                    </span>
+                    <span className="text-muted-foreground">
+                      Venda estoque: <span className="text-green-300 font-semibold">{toReal(prodSale)}</span>
+                    </span>
+                    <span className="text-muted-foreground">{product.variations.length} variação(ões)</span>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b border-border/50 text-muted-foreground">
+                        <th className="px-4 py-2.5 text-left font-medium">SKU</th>
+                        <th className="px-4 py-2.5 text-left font-medium">Variação</th>
+                        <th className="px-4 py-2.5 text-right font-medium">Estoque</th>
+                        <th className="px-4 py-2.5 text-right font-medium">Preço de Custo</th>
+                        <th className="px-4 py-2.5 text-right font-medium">Preço de Venda</th>
+                        <th className="px-4 py-2.5 text-right font-medium">Margem</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {product.variations.map(v => {
+                        const isEditingThis = editingId === v.id;
+                        const hasCost = v.costPriceCents > 0;
+                        const hasSale = v.salePriceCents > 0;
+                        const margin = hasCost && hasSale
+                          ? ((v.salePriceCents - v.costPriceCents) / v.salePriceCents * 100).toFixed(1)
+                          : null;
+
+                        return (
+                          <tr key={v.id} className="border-b border-border/30 hover:bg-muted/10 transition-colors">
+                            <td className="px-4 py-2.5 font-mono text-indigo-300">{v.sku}</td>
+                            <td className="px-4 py-2.5 text-white">{v.size}</td>
+                            <td className="px-4 py-2.5 text-right">
+                              <span className={v.quantity === 0 ? "text-red-400" : v.quantity <= 5 ? "text-amber-400" : "text-green-400"}>
+                                {v.quantity}
+                              </span>
+                            </td>
+
+                            {/* Cost price */}
+                            <td className="px-4 py-2.5 text-right">
+                              {isEditingThis && editField === "cost" ? (
+                                <div className="flex items-center justify-end gap-1">
+                                  <span className="text-muted-foreground">R$</span>
+                                  <Input value={editValue} onChange={e => setEditValue(e.target.value)}
+                                    onKeyDown={e => { if (e.key === "Enter") commitEdit(v); if (e.key === "Escape") cancelEdit(); }}
+                                    className="w-24 h-6 text-xs text-right py-0" autoFocus />
+                                  <button onClick={() => commitEdit(v)} className="text-green-400 hover:text-green-300 ml-1"><Check size={13} /></button>
+                                  <button onClick={cancelEdit} className="text-red-400 hover:text-red-300"><X size={13} /></button>
+                                </div>
+                              ) : (
+                                <div className="flex items-center justify-end gap-1.5 group">
+                                  <span className={hasCost ? "text-red-300 font-semibold" : "text-muted-foreground italic"}>
+                                    {hasCost ? toReal(v.costPriceCents) : "—"}
+                                  </span>
+                                  <button onClick={() => startEdit(v, "cost")}
+                                    className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-white">
+                                    <Pencil size={11} />
+                                  </button>
+                                </div>
+                              )}
+                            </td>
+
+                            {/* Sale price */}
+                            <td className="px-4 py-2.5 text-right">
+                              {isEditingThis && editField === "sale" ? (
+                                <div className="flex items-center justify-end gap-1">
+                                  <span className="text-muted-foreground">R$</span>
+                                  <Input value={editValue} onChange={e => setEditValue(e.target.value)}
+                                    onKeyDown={e => { if (e.key === "Enter") commitEdit(v); if (e.key === "Escape") cancelEdit(); }}
+                                    className="w-24 h-6 text-xs text-right py-0" autoFocus />
+                                  <button onClick={() => commitEdit(v)} className="text-green-400 hover:text-green-300 ml-1"><Check size={13} /></button>
+                                  <button onClick={cancelEdit} className="text-red-400 hover:text-red-300"><X size={13} /></button>
+                                </div>
+                              ) : (
+                                <div className="flex items-center justify-end gap-1.5 group">
+                                  <span className={hasSale ? "text-green-300 font-semibold" : "text-muted-foreground italic"}>
+                                    {hasSale ? toReal(v.salePriceCents) : "—"}
+                                  </span>
+                                  <button onClick={() => startEdit(v, "sale")}
+                                    className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-white">
+                                    <Pencil size={11} />
+                                  </button>
+                                </div>
+                              )}
+                            </td>
+
+                            {/* Margin */}
+                            <td className="px-4 py-2.5 text-right">
+                              {margin !== null ? (
+                                <span className={parseFloat(margin) >= 20 ? "text-emerald-400 font-semibold" : parseFloat(margin) >= 10 ? "text-amber-400" : "text-red-400"}>
+                                  {margin}%
+                                </span>
+                              ) : (
+                                <span className="text-muted-foreground italic">—</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

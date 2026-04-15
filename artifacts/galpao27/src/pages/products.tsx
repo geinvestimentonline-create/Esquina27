@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useCreateProduct, useCreateProductVariation, getListProductsQueryKey, getListAllVariationsQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Package, Plus } from "lucide-react";
+import { Package, Plus, X } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,16 +9,20 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 
-const NUMERIC_SIZES = ["42", "44", "46", "48", "50", "52", "54"];
-const LETTER_SIZES = ["PE", "ME", "GR", "XG", "EG"];
+const NUMERIC_SIZES = ["34", "36", "38", "40", "42", "44", "46", "48", "50", "52", "54", "56"];
+const LETTER_SIZES  = ["PP", "PE", "ME", "GR", "XG", "EG", "2EG", "3EG"];
 const COLORS = ["PRETO", "BRANCO", "CINZA", "BEGE", "AZUL", "AZUL MARINHO", "VERDE", "VERMELHO", "AMARELO", "ROSA", "MARROM"];
+
+type SizeMode = "numerico" | "letra" | "personalizado";
 
 export default function ProductsPage() {
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
   const [color, setColor] = useState("");
   const [customColor, setCustomColor] = useState("");
+  const [sizeMode, setSizeMode] = useState<SizeMode>("numerico");
   const [sizes, setSizes] = useState<string[]>([]);
+  const [customInput, setCustomInput] = useState("");
   const [quantity, setQuantity] = useState(0);
   const [mode, setMode] = useState<"add" | "replace">("add");
   const [lowStockThreshold, setLowStockThreshold] = useState(5);
@@ -31,16 +35,37 @@ export default function ProductsPage() {
   const finalColor = color === "__custom__" ? customColor : color;
   const skuPreview = code && finalColor && sizes.length > 0
     ? `${code.toUpperCase()}-${finalColor.toUpperCase()}-${sizes[0].toUpperCase()}`
-    : "CODE-COR-TAMANHO";
+    : "CODE-COR-VARIAÇÃO";
 
-  const toggleSize = (size: string) => {
+  function togglePresetSize(size: string) {
     setSizes(prev => prev.includes(size) ? prev.filter(s => s !== size) : [...prev, size]);
-  };
+  }
+
+  function addCustomSize() {
+    const val = customInput.trim().toUpperCase();
+    if (!val) return;
+    if (sizes.includes(val)) {
+      toast({ title: "Variação já adicionada", variant: "destructive" });
+      return;
+    }
+    setSizes(prev => [...prev, val]);
+    setCustomInput("");
+  }
+
+  function removeSize(size: string) {
+    setSizes(prev => prev.filter(s => s !== size));
+  }
+
+  function handleSizeModeChange(m: SizeMode) {
+    setSizeMode(m);
+    setSizes([]);
+    setCustomInput("");
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!code || !name || !finalColor || sizes.length === 0) {
-      toast({ title: "Preencha todos os campos", variant: "destructive" });
+      toast({ title: "Preencha todos os campos e selecione ao menos uma variação", variant: "destructive" });
       return;
     }
 
@@ -60,12 +85,8 @@ export default function ProductsPage() {
       queryClient.invalidateQueries({ queryKey: getListProductsQueryKey() });
       queryClient.invalidateQueries({ queryKey: getListAllVariationsQueryKey() });
 
-      setCode("");
-      setName("");
-      setColor("");
-      setCustomColor("");
-      setSizes([]);
-      setQuantity(0);
+      setCode(""); setName(""); setColor(""); setCustomColor("");
+      setSizes([]); setQuantity(0); setCustomInput("");
     } catch (err: unknown) {
       const msg = (err as { data?: { error?: string } })?.data?.error || "Erro ao cadastrar";
       toast({ title: "Erro", description: msg, variant: "destructive" });
@@ -90,102 +111,141 @@ export default function ProductsPage() {
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-5">
+
+            {/* Code + Name */}
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <Label className="text-sm font-medium">Código do Produto</Label>
-                <Input
-                  value={code}
-                  onChange={e => setCode(e.target.value)}
-                  placeholder="ex: 061385"
-                  required
-                  data-testid="input-code"
-                />
+                <Input value={code} onChange={e => setCode(e.target.value)}
+                  placeholder="ex: 061385" required data-testid="input-code" />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-sm font-medium">Nome</Label>
-                <Input
-                  value={name}
-                  onChange={e => setName(e.target.value)}
-                  placeholder="ex: Calça Cargo"
-                  required
-                  data-testid="input-name"
-                />
+                <Input value={name} onChange={e => setName(e.target.value)}
+                  placeholder="ex: Calça Cargo" required data-testid="input-name" />
               </div>
             </div>
 
             {/* Color */}
             <div className="space-y-1.5">
-              <Label className="text-sm font-medium">Cor</Label>
+              <Label className="text-sm font-medium">Cor / Referência</Label>
               <Select value={color} onValueChange={setColor}>
                 <SelectTrigger data-testid="select-color">
                   <SelectValue placeholder="Selecione a cor" />
                 </SelectTrigger>
                 <SelectContent>
                   {COLORS.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}
-                  <SelectItem value="__custom__">Outra cor...</SelectItem>
+                  <SelectItem value="__custom__">Outra cor / referência...</SelectItem>
                 </SelectContent>
               </Select>
               {color === "__custom__" && (
-                <Input
-                  value={customColor}
-                  onChange={e => setCustomColor(e.target.value.toUpperCase())}
-                  placeholder="Digite a cor"
-                  className="mt-2"
-                />
+                <Input value={customColor} onChange={e => setCustomColor(e.target.value.toUpperCase())}
+                  placeholder="Digite a cor ou referência" className="mt-2" />
               )}
             </div>
 
-            {/* Sizes */}
-            <div className="space-y-2">
-              <Label className="text-sm font-medium">Tamanhos (selecione os que deseja criar)</Label>
-              <div className="space-y-2">
-                <p className="text-xs text-muted-foreground">Numericos</p>
-                <div className="flex flex-wrap gap-2">
-                  {NUMERIC_SIZES.map(s => (
-                    <button
-                      key={s}
-                      type="button"
-                      onClick={() => toggleSize(s)}
-                      className={`w-12 h-10 rounded-lg border text-sm font-medium transition-colors ${
-                        sizes.includes(s)
-                          ? "bg-primary text-primary-foreground border-primary"
-                          : "bg-background border-border hover:bg-muted"
-                      }`}
-                      data-testid={`size-${s}`}
-                    >
-                      {s}
-                    </button>
-                  ))}
-                </div>
-                <p className="text-xs text-muted-foreground">Letras</p>
-                <div className="flex flex-wrap gap-2">
-                  {LETTER_SIZES.map(s => (
-                    <button
-                      key={s}
-                      type="button"
-                      onClick={() => toggleSize(s)}
-                      className={`w-12 h-10 rounded-lg border text-sm font-medium transition-colors ${
-                        sizes.includes(s)
-                          ? "bg-primary text-primary-foreground border-primary"
-                          : "bg-background border-border hover:bg-muted"
-                      }`}
-                      data-testid={`size-${s}`}
-                    >
-                      {s}
-                    </button>
-                  ))}
-                </div>
+            {/* Variation type selector */}
+            <div className="space-y-3">
+              <Label className="text-sm font-medium">Tipo de Variação</Label>
+              <div className="flex gap-2 flex-wrap">
+                {(["numerico", "letra", "personalizado"] as SizeMode[]).map(m => (
+                  <Button key={m} type="button" size="sm"
+                    variant={sizeMode === m ? "default" : "outline"}
+                    onClick={() => handleSizeModeChange(m)}
+                  >
+                    {m === "numerico" ? "Numérico (34–56)" : m === "letra" ? "Letras (PP–3EG)" : "Personalizado"}
+                  </Button>
+                ))}
               </div>
+
+              {/* Numeric preset */}
+              {sizeMode === "numerico" && (
+                <div className="space-y-2">
+                  <p className="text-xs text-muted-foreground">Clique para selecionar os tamanhos:</p>
+                  <div className="flex flex-wrap gap-2">
+                    {NUMERIC_SIZES.map(s => (
+                      <button key={s} type="button" onClick={() => togglePresetSize(s)}
+                        className={`w-12 h-10 rounded-lg border text-sm font-medium transition-colors ${
+                          sizes.includes(s)
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-background border-border hover:bg-muted"
+                        }`} data-testid={`size-${s}`}>
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Letter preset */}
+              {sizeMode === "letra" && (
+                <div className="space-y-2">
+                  <p className="text-xs text-muted-foreground">Clique para selecionar os tamanhos:</p>
+                  <div className="flex flex-wrap gap-2">
+                    {LETTER_SIZES.map(s => (
+                      <button key={s} type="button" onClick={() => togglePresetSize(s)}
+                        className={`px-3 h-10 rounded-lg border text-sm font-medium transition-colors ${
+                          sizes.includes(s)
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-background border-border hover:bg-muted"
+                        }`} data-testid={`size-${s}`}>
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Custom / free text */}
+              {sizeMode === "personalizado" && (
+                <div className="space-y-2">
+                  <p className="text-xs text-muted-foreground">
+                    Use para produtos sem tamanho padrão: <span className="text-foreground/70">ÚNICO, 1L, 2L, 500ML, 20CM, P, M, G…</span>
+                  </p>
+                  <div className="flex gap-2">
+                    <Input
+                      value={customInput}
+                      onChange={e => setCustomInput(e.target.value.toUpperCase())}
+                      onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); addCustomSize(); } }}
+                      placeholder="Ex: ÚNICO, 1L, 2L, 500ML..."
+                      className="flex-1"
+                    />
+                    <Button type="button" onClick={addCustomSize} variant="secondary" className="shrink-0">
+                      <Plus size={14} className="mr-1" /> Adicionar
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {/* Selected sizes chips */}
+              {sizes.length > 0 && (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {sizes.map(s => (
+                    <span key={s}
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-primary/20 border border-primary/40 text-primary text-xs font-semibold">
+                      {s}
+                      <button type="button" onClick={() => removeSize(s)}
+                        className="text-primary/60 hover:text-primary ml-0.5">
+                        <X size={11} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
 
+            {/* Qty + threshold */}
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <Label className="text-sm font-medium">Quantidade inicial</Label>
-                <Input type="number" min={0} value={quantity} onChange={e => setQuantity(parseInt(e.target.value) || 0)} data-testid="input-qty" />
+                <Input type="number" min={0} value={quantity}
+                  onChange={e => setQuantity(parseInt(e.target.value) || 0)}
+                  data-testid="input-qty" />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-sm font-medium">Alerta estoque baixo</Label>
-                <Input type="number" min={1} value={lowStockThreshold} onChange={e => setLowStockThreshold(parseInt(e.target.value) || 5)} />
+                <Input type="number" min={1} value={lowStockThreshold}
+                  onChange={e => setLowStockThreshold(parseInt(e.target.value) || 5)} />
               </div>
             </div>
 
@@ -193,10 +253,12 @@ export default function ProductsPage() {
             <div className="space-y-1.5">
               <Label className="text-sm font-medium">Modo de registro</Label>
               <div className="flex gap-2">
-                <Button type="button" variant={mode === "add" ? "default" : "outline"} size="sm" onClick={() => setMode("add")}>
+                <Button type="button" variant={mode === "add" ? "default" : "outline"}
+                  size="sm" onClick={() => setMode("add")}>
                   Somar ao existente
                 </Button>
-                <Button type="button" variant={mode === "replace" ? "default" : "outline"} size="sm" onClick={() => setMode("replace")}>
+                <Button type="button" variant={mode === "replace" ? "default" : "outline"}
+                  size="sm" onClick={() => setMode("replace")}>
                   Substituir
                 </Button>
               </div>
@@ -206,12 +268,14 @@ export default function ProductsPage() {
             <div className="bg-muted rounded-lg p-3">
               <p className="text-xs text-muted-foreground mb-1">Exemplo de SKU gerado</p>
               <p className="font-mono text-sm font-bold text-foreground">{skuPreview}</p>
-              {sizes.length > 1 && <p className="text-xs text-muted-foreground mt-1">+ {sizes.length - 1} outros tamanhos</p>}
+              {sizes.length > 1 && (
+                <p className="text-xs text-muted-foreground mt-1">+ {sizes.length - 1} outro(s): {sizes.slice(1).join(", ")}</p>
+              )}
             </div>
 
             <Button type="submit" className="w-full" disabled={isPending} data-testid="button-submit">
               <Plus size={16} className="mr-2" />
-              {isPending ? "Cadastrando..." : `Cadastrar Produto (${sizes.length} variações)`}
+              {isPending ? "Cadastrando..." : `Cadastrar Produto (${sizes.length} variação${sizes.length !== 1 ? "ões" : ""})`}
             </Button>
           </form>
         </CardContent>
