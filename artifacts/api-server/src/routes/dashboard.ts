@@ -175,4 +175,69 @@ router.get("/dashboard/low-stock", requireAuth, async (_req, res): Promise<void>
   res.json(lowStock);
 });
 
+router.get("/dashboard/charts/movements", requireAuth, async (_req, res): Promise<void> => {
+  const thirtyDaysAgo = new Date();
+  thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 29);
+  thirtyDaysAgo.setHours(0, 0, 0, 0);
+
+  const rows = await db
+    .select({
+      date: sql<string>`TO_CHAR(DATE(${stockMovementsTable.createdAt}), 'YYYY-MM-DD')`,
+      type: stockMovementsTable.type,
+      total: sql<number>`SUM(${stockMovementsTable.quantity})`,
+    })
+    .from(stockMovementsTable)
+    .where(gte(stockMovementsTable.createdAt, thirtyDaysAgo))
+    .groupBy(sql`DATE(${stockMovementsTable.createdAt})`, stockMovementsTable.type)
+    .orderBy(sql`DATE(${stockMovementsTable.createdAt})`);
+
+  const dateMap: Record<string, { date: string; entries: number; exits: number }> = {};
+  for (const r of rows) {
+    if (!dateMap[r.date]) dateMap[r.date] = { date: r.date, entries: 0, exits: 0 };
+    if (r.type === "entry") dateMap[r.date].entries += Number(r.total);
+    else dateMap[r.date].exits += Number(r.total);
+  }
+
+  const result = [];
+  for (let i = 29; i >= 0; i--) {
+    const d = new Date();
+    d.setDate(d.getDate() - i);
+    const key = d.toISOString().slice(0, 10);
+    result.push(dateMap[key] ?? { date: key, entries: 0, exits: 0 });
+  }
+
+  res.json(result);
+});
+
+router.get("/dashboard/charts/top-products", requireAuth, async (req, res): Promise<void> => {
+  const days = parseInt((req.query.days as string) || "30", 10);
+  const since = new Date();
+  since.setDate(since.getDate() - days);
+
+  const rows = await db
+    .select({
+      productId: productsTable.id,
+      productName: productsTable.name,
+      productColor: productsTable.color,
+      totalEntries: sql<number>`SUM(CASE WHEN ${stockMovementsTable.type} = 'entry' THEN ${stockMovementsTable.quantity} ELSE 0 END)`,
+      totalExits:   sql<number>`SUM(CASE WHEN ${stockMovementsTable.type} = 'exit'  THEN ${stockMovementsTable.quantity} ELSE 0 END)`,
+    })
+    .from(stockMovementsTable)
+    .leftJoin(productVariationsTable, eq(stockMovementsTable.variationId, productVariationsTable.id))
+    .leftJoin(productsTable, eq(productVariationsTable.productId, productsTable.id))
+    .where(gte(stockMovementsTable.createdAt, since))
+    .groupBy(productsTable.id, productsTable.name, productsTable.color)
+    .orderBy(sql`SUM(${stockMovementsTable.quantity}) DESC`)
+    .limit(10);
+
+  res.json(rows.map(r => ({
+    productId: r.productId,
+    productName: r.productName ?? "Desconhecido",
+    productColor: r.productColor ?? "",
+    entries: Number(r.totalEntries),
+    exits: Number(r.totalExits),
+    total: Number(r.totalEntries) + Number(r.totalExits),
+  })));
+});
+
 export default router;

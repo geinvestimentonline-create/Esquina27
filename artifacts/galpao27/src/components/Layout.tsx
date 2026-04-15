@@ -24,6 +24,9 @@ import {
   Receipt,
   Calculator,
   ShieldAlert,
+  Search,
+  Tag,
+  Smartphone,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -53,6 +56,7 @@ const navItems: NavItem[] = [
   { label: "Dashboard", href: "/", icon: <LayoutDashboard size={18} /> },
   { label: "Scanner Rápido", href: "/scan", icon: <ScanLine size={18} />, permission: "quickScan" },
   { label: "Scanner Câmera", href: "/camera-scan", icon: <Camera size={18} />, permission: "cameraScan" },
+  { label: "Consultar SKU", href: "/lookup", icon: <Search size={18} /> },
   { label: "Movimentação", href: "/movements", icon: <PackagePlus size={18} />, permission: "manualMovement" },
   { label: "Cadastro", href: "/products", icon: <Package size={18} />, permission: "productRegistration" },
   { label: "Estoque", href: "/inventory", icon: <ClipboardList size={18} />, permission: "stockConsultation" },
@@ -63,6 +67,8 @@ const navItems: NavItem[] = [
   { label: "Vincular SKU", href: "/sku-links", icon: <Link2 size={18} />, permission: "skuLinking" },
   { label: "Fotos", href: "/photos", icon: <Image size={18} />, permission: "photoManagement" },
   { label: "Importar CSV", href: "/import", icon: <FileUp size={18} />, permission: "productRegistration" },
+  { label: "Etiquetas em Lote", href: "/labels-batch", icon: <Tag size={18} />, permission: "qrPrinting" },
+  { label: "Modo Operador", href: "/mobile", icon: <Smartphone size={18} /> },
   { label: "Produtos Master", href: "/master-products", icon: <ShieldAlert size={18} />, masterOnly: true },
   { label: "Usuários", href: "/users", icon: <Users size={18} />, masterOnly: true },
   { label: "Configurações", href: "/settings", icon: <Settings size={18} /> },
