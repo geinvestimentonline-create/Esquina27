@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
@@ -8,30 +8,46 @@ import { Slider } from "@/components/ui/slider";
 import { Calculator, ChevronDown, ChevronUp, Search, Save, Pencil, Check, X } from "lucide-react";
 
 const MARKETPLACES = [
-  { key: "shopee",    label: "Shopee",          color: "bg-orange-500/20 text-orange-300",  defaultFee: 16 },
-  { key: "amazon",    label: "Amazon",           color: "bg-yellow-500/20 text-yellow-300",  defaultFee: 15 },
-  { key: "ml",        label: "Mercado Livre",    color: "bg-yellow-400/20 text-yellow-200",  defaultFee: 16 },
-  { key: "shein",     label: "Shein",            color: "bg-pink-500/20 text-pink-300",       defaultFee: 20 },
-  { key: "temu",      label: "Temu",             color: "bg-red-500/20 text-red-300",         defaultFee: 8  },
+  { key: "shopee", label: "Shopee",       color: "bg-orange-500/20 text-orange-300", defaultFee: 16 },
+  { key: "amazon", label: "Amazon",       color: "bg-yellow-500/20 text-yellow-300", defaultFee: 15 },
+  { key: "ml",     label: "Mercado Livre",color: "bg-yellow-400/20 text-yellow-200", defaultFee: 16 },
+  { key: "shein",  label: "Shein",        color: "bg-pink-500/20 text-pink-300",      defaultFee: 20 },
+  { key: "temu",   label: "Temu",         color: "bg-red-500/20 text-red-300",        defaultFee: 8  },
 ];
 
-const STORAGE_KEY = "galpao27_pricing_cfg";
+const STORAGE_KEY = "galpao27_pricing_cfg_v2";
 
 interface PricingConfig {
   tax: number;
   fees: Record<string, number>;
   margin: number;
+  ads: number;
+  returnRate: number;
+  packagingCents: number;
 }
 
 function loadConfig(): PricingConfig {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return JSON.parse(raw);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        tax: parsed.tax ?? 12,
+        fees: parsed.fees ?? Object.fromEntries(MARKETPLACES.map(m => [m.key, m.defaultFee])),
+        margin: parsed.margin ?? 20,
+        ads: parsed.ads ?? 0,
+        returnRate: parsed.returnRate ?? 0,
+        packagingCents: parsed.packagingCents ?? 0,
+      };
+    }
   } catch {}
   return {
     tax: 12,
     fees: Object.fromEntries(MARKETPLACES.map(m => [m.key, m.defaultFee])),
     margin: 20,
+    ads: 0,
+    returnRate: 0,
+    packagingCents: 0,
   };
 }
 
@@ -39,10 +55,30 @@ function saveConfig(cfg: PricingConfig) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg));
 }
 
-function calcSalePrice(costCents: number, feePct: number, taxPct: number, marginPct: number): number {
-  const denominator = 1 - (feePct + taxPct + marginPct) / 100;
+/**
+ * Fórmula:
+ *   Preço = (Custo + Embalagem) ÷ (1 − Taxa Marketplace − Imposto − Margem − Publicidade − Devolução)
+ *
+ * Garante que após pagar:
+ *   - Custo do produto + embalagem (fixos)
+ *   - Taxa do marketplace  (% do preço)
+ *   - Imposto              (% do preço)
+ *   - Publicidade          (% do preço)
+ *   - Provisão de devoluções (% do preço)
+ *   - Sobra a margem líquida desejada (% do preço)
+ */
+function calcSalePrice(
+  costCents: number,
+  packagingCents: number,
+  feePct: number,
+  taxPct: number,
+  adsPct: number,
+  returnPct: number,
+  marginPct: number,
+): number {
+  const denominator = 1 - (feePct + taxPct + adsPct + returnPct + marginPct) / 100;
   if (denominator <= 0) return 0;
-  return Math.ceil(costCents / denominator);
+  return Math.ceil((costCents + packagingCents) / denominator);
 }
 
 function toReal(cents: number): string {
@@ -53,6 +89,11 @@ function parseCents(val: string): number {
   const cleaned = val.replace(/[^\d,]/g, "").replace(",", ".");
   const n = parseFloat(cleaned);
   return isNaN(n) ? 0 : Math.round(n * 100);
+}
+
+function parsePct(val: string): number {
+  const n = parseFloat(val.replace(",", "."));
+  return isNaN(n) ? 0 : Math.max(0, Math.min(99, n));
 }
 
 async function apiFetch(url: string, options: RequestInit = {}) {
@@ -80,8 +121,6 @@ export default function PricingPage() {
   const [cfg, setCfg] = useState<PricingConfig>(loadConfig);
   const [showSettings, setShowSettings] = useState(true);
   const [search, setSearch] = useState("");
-
-  // Editing state
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editCost, setEditCost] = useState("");
 
@@ -101,13 +140,13 @@ export default function PricingPage() {
     onError: () => toast({ title: "Erro ao salvar", variant: "destructive" }),
   });
 
-  function handleCfgChange<K extends keyof PricingConfig>(key: K, val: PricingConfig[K]) {
+  function set<K extends keyof PricingConfig>(key: K, val: PricingConfig[K]) {
     setCfg(prev => ({ ...prev, [key]: val }));
   }
 
-  function handleFeeChange(mkey: string, val: string) {
-    const n = parseFloat(val.replace(",", "."));
-    setCfg(prev => ({ ...prev, fees: { ...prev.fees, [mkey]: isNaN(n) ? 0 : n } }));
+  function setFee(mkey: string, val: string) {
+    const n = parsePct(val);
+    setCfg(prev => ({ ...prev, fees: { ...prev.fees, [mkey]: n } }));
   }
 
   function handleSaveConfig() {
@@ -121,9 +160,15 @@ export default function PricingPage() {
   }
 
   function commitEdit(v: Variation) {
-    const cents = parseCents(editCost);
-    savePriceMutation.mutate({ id: v.id, costPriceCents: cents });
+    savePriceMutation.mutate({ id: v.id, costPriceCents: parseCents(editCost) });
   }
+
+  const totalPctAllMps = MARKETPLACES.reduce((s, m) => s + (cfg.fees[m.key] ?? m.defaultFee), 0);
+  const fixedPct = cfg.tax + cfg.ads + cfg.returnRate + cfg.margin;
+  const isInvalidForAny = MARKETPLACES.some(m => {
+    const total = (cfg.fees[m.key] ?? m.defaultFee) + fixedPct;
+    return total >= 100;
+  });
 
   const filtered = products.filter(p => {
     if (!search.trim()) return true;
@@ -136,21 +181,19 @@ export default function PricingPage() {
     );
   });
 
-  const totalCombination = MARKETPLACES.reduce((s, m) => s + cfg.fees[m.key] / 100, 0) + cfg.tax / 100 + cfg.margin / 100;
-  const isInvalid = totalCombination >= 1;
+  const exampleCost = 2500;
+  const exampleShopee = calcSalePrice(exampleCost, cfg.packagingCents, cfg.fees.shopee ?? 16, cfg.tax, cfg.ads, cfg.returnRate, cfg.margin);
 
   return (
     <div className="p-6 space-y-5">
       {/* Header */}
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-white flex items-center gap-2">
-            <Calculator size={22} className="text-indigo-400" /> Precificação para Marketplaces
-          </h1>
-          <p className="text-muted-foreground text-sm mt-0.5">
-            Calcule automaticamente o preço de anúncio com base no custo, taxas e margem de lucro
-          </p>
-        </div>
+      <div>
+        <h1 className="text-2xl font-bold text-white flex items-center gap-2">
+          <Calculator size={22} className="text-indigo-400" /> Precificação para Marketplaces
+        </h1>
+        <p className="text-muted-foreground text-sm mt-0.5">
+          Calcule automaticamente o preço de anúncio com base em custo, taxas, impostos e margem
+        </p>
       </div>
 
       {/* Settings Panel */}
@@ -159,62 +202,127 @@ export default function PricingPage() {
           className="w-full flex items-center justify-between px-5 py-3.5 text-sm font-semibold text-white hover:bg-muted/20 transition-colors"
           onClick={() => setShowSettings(s => !s)}
         >
-          <span>Taxas e Configurações</span>
+          <span>Taxas e Configurações Operacionais</span>
           {showSettings ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
         </button>
 
         {showSettings && (
-          <div className="px-5 pb-5 space-y-5 border-t border-border pt-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {/* Marketplace fees */}
+          <div className="border-t border-border px-5 pb-5 pt-4 space-y-6">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+              {/* Col 1: Marketplace fees */}
               <div>
-                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">Taxas dos Marketplaces (%)</p>
-                <div className="space-y-2">
-                  {MARKETPLACES.map(m => (
-                    <div key={m.key} className="flex items-center gap-3">
-                      <span className={`px-2 py-0.5 rounded text-xs font-semibold w-32 shrink-0 ${m.color}`}>{m.label}</span>
-                      <div className="flex items-center gap-1">
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
+                  Taxas dos Marketplaces (%)
+                </p>
+                <div className="space-y-2.5">
+                  {MARKETPLACES.map(m => {
+                    const total = (cfg.fees[m.key] ?? m.defaultFee) + fixedPct;
+                    const invalid = total >= 100;
+                    return (
+                      <div key={m.key} className="flex items-center gap-2">
+                        <span className={`px-2 py-0.5 rounded text-xs font-semibold w-32 shrink-0 ${m.color}`}>{m.label}</span>
                         <Input
                           value={String(cfg.fees[m.key] ?? m.defaultFee)}
-                          onChange={e => handleFeeChange(m.key, e.target.value)}
-                          className="w-20 h-8 text-sm text-right"
+                          onChange={e => setFee(m.key, e.target.value)}
+                          className={`w-20 h-8 text-sm text-right ${invalid ? "border-red-500" : ""}`}
                           type="number" min={0} max={99} step={0.1}
                         />
                         <span className="text-muted-foreground text-sm">%</span>
+                        {invalid && <span className="text-xs text-red-400">soma &gt; 100%</span>}
                       </div>
-                      <span className="text-xs text-muted-foreground">
-                        ex: produto R$100 → desconta R${(cfg.fees[m.key] ?? m.defaultFee).toFixed(2)}
-                      </span>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
 
-              {/* Tax + Margin */}
-              <div className="space-y-5">
+              {/* Col 2: Operational costs */}
+              <div className="space-y-4">
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+                  Custos Operacionais
+                </p>
+
+                {/* Tax */}
                 <div>
-                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">Alíquota de Imposto (%)</p>
+                  <label className="text-xs text-muted-foreground mb-1.5 block">
+                    Alíquota de Imposto (%)
+                    <span className="ml-1 text-muted-foreground/60">· Simples ≈ 6–15%</span>
+                  </label>
                   <div className="flex items-center gap-2">
                     <Input
                       value={String(cfg.tax)}
-                      onChange={e => handleCfgChange("tax", parseFloat(e.target.value.replace(",", ".")) || 0)}
-                      className="w-24 h-9 text-sm text-right"
+                      onChange={e => set("tax", parsePct(e.target.value))}
+                      className="w-24 h-8 text-sm text-right"
                       type="number" min={0} max={50} step={0.1}
                     />
                     <span className="text-muted-foreground text-sm">%</span>
-                    <span className="text-xs text-muted-foreground">(Simples Nacional ≈ 6–15%, Lucro Presumido ≈ 8–11%)</span>
                   </div>
                 </div>
 
+                {/* Ads */}
+                <div>
+                  <label className="text-xs text-muted-foreground mb-1.5 block">
+                    Publicidade / Ads (% do preço de venda)
+                    <span className="ml-1 text-muted-foreground/60">· investimento em anúncios</span>
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      value={String(cfg.ads)}
+                      onChange={e => set("ads", parsePct(e.target.value))}
+                      className="w-24 h-8 text-sm text-right"
+                      type="number" min={0} max={50} step={0.1}
+                    />
+                    <span className="text-muted-foreground text-sm">%</span>
+                  </div>
+                </div>
+
+                {/* Return rate */}
+                <div>
+                  <label className="text-xs text-muted-foreground mb-1.5 block">
+                    Taxa de Devolução (% do preço de venda)
+                    <span className="ml-1 text-muted-foreground/60">· provisão para estornos/devoluções</span>
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      value={String(cfg.returnRate)}
+                      onChange={e => set("returnRate", parsePct(e.target.value))}
+                      className="w-24 h-8 text-sm text-right"
+                      type="number" min={0} max={30} step={0.1}
+                    />
+                    <span className="text-muted-foreground text-sm">%</span>
+                  </div>
+                </div>
+
+                {/* Packaging */}
+                <div>
+                  <label className="text-xs text-muted-foreground mb-1.5 block">
+                    Embalagem (R$ fixo por unidade)
+                    <span className="ml-1 text-muted-foreground/60">· caixa, saco, etiqueta, fita…</span>
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <span className="text-muted-foreground text-sm">R$</span>
+                    <Input
+                      value={(cfg.packagingCents / 100).toFixed(2).replace(".", ",")}
+                      onChange={e => set("packagingCents", parseCents(e.target.value))}
+                      className="w-24 h-8 text-sm text-right"
+                      placeholder="0,00"
+                    />
+                    <span className="text-xs text-muted-foreground">por unidade</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Col 3: Margin + formula */}
+              <div className="space-y-4">
                 <div>
                   <div className="flex items-center justify-between mb-3">
                     <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Margem de Lucro Líquida</p>
-                    <span className="text-lg font-bold text-indigo-300">{cfg.margin}%</span>
+                    <span className="text-2xl font-bold text-indigo-300">{cfg.margin}%</span>
                   </div>
                   <Slider
                     min={5} max={50} step={1}
                     value={[cfg.margin]}
-                    onValueChange={([v]) => handleCfgChange("margin", v)}
+                    onValueChange={([v]) => set("margin", v)}
                     className="w-full"
                   />
                   <div className="flex justify-between text-xs text-muted-foreground mt-1">
@@ -222,35 +330,39 @@ export default function PricingPage() {
                   </div>
                 </div>
 
-                {isInvalid && (
-                  <div className="bg-red-500/10 border border-red-500/30 rounded-lg px-3 py-2 text-xs text-red-400">
-                    A soma das taxas + imposto + margem deve ser menor que 100%. Ajuste os valores.
-                  </div>
-                )}
-
-                <div className="bg-muted/30 rounded-lg p-3 text-xs space-y-1 font-mono">
-                  <p className="text-muted-foreground font-sans font-semibold mb-2">Fórmula de Cálculo:</p>
-                  <p className="text-white">Preço = Custo ÷ (1 − Taxa − Imposto − Margem)</p>
-                  <p className="text-muted-foreground mt-1 font-sans">
-                    Exemplo Shopee: Custo R$25,00 → Preço = 25 ÷ (1 − {(cfg.fees.shopee / 100).toFixed(2)} − {(cfg.tax / 100).toFixed(2)} − {(cfg.margin / 100).toFixed(2)}) ={" "}
-                    {isInvalid ? "inválido" : toReal(calcSalePrice(2500, cfg.fees.shopee ?? 16, cfg.tax, cfg.margin))}
+                {/* Formula box */}
+                <div className="bg-muted/20 border border-border rounded-lg p-3 text-xs space-y-1.5">
+                  <p className="text-white font-semibold text-sm">Fórmula</p>
+                  <p className="text-muted-foreground font-mono">
+                    Preço = (Custo + Embalagem) ÷ (1 − Taxas)
                   </p>
+                  <div className="border-t border-border/50 pt-1.5 space-y-0.5 text-muted-foreground">
+                    <div className="flex justify-between"><span>Imposto</span><span className="text-white">{cfg.tax}%</span></div>
+                    <div className="flex justify-between"><span>Publicidade</span><span className="text-white">{cfg.ads}%</span></div>
+                    <div className="flex justify-between"><span>Devolução</span><span className="text-white">{cfg.returnRate}%</span></div>
+                    <div className="flex justify-between"><span>Embalagem</span><span className="text-white">{toReal(cfg.packagingCents)}/un</span></div>
+                    <div className="flex justify-between"><span>Margem líquida</span><span className="text-indigo-300">{cfg.margin}%</span></div>
+                  </div>
+                  <div className="border-t border-border/50 pt-1.5 text-muted-foreground">
+                    Exemplo Shopee (custo R$25):
+                    <span className="text-green-300 font-bold ml-1">
+                      {exampleShopee > 0 ? toReal(exampleShopee) : "inválido"}
+                    </span>
+                  </div>
                 </div>
-              </div>
-            </div>
 
-            <div className="flex justify-end">
-              <Button onClick={handleSaveConfig} size="sm" className="gap-1.5 bg-indigo-600 hover:bg-indigo-700">
-                <Save size={14} /> Salvar Configurações
-              </Button>
+                <Button onClick={handleSaveConfig} size="sm" className="w-full gap-1.5 bg-indigo-600 hover:bg-indigo-700">
+                  <Save size={14} /> Salvar Configurações
+                </Button>
+              </div>
             </div>
           </div>
         )}
       </div>
 
-      {/* Global margin quick slider */}
+      {/* Quick margin slider */}
       <div className="bg-card border border-border rounded-xl px-5 py-4 flex items-center gap-5 flex-wrap">
-        <span className="text-sm font-semibold text-white shrink-0">Margem de lucro rápida:</span>
+        <span className="text-sm font-semibold text-white shrink-0">Margem rápida:</span>
         <div className="flex-1 min-w-48">
           <Slider
             min={5} max={50} step={1}
@@ -259,7 +371,7 @@ export default function PricingPage() {
           />
         </div>
         <span className="text-2xl font-bold text-indigo-300 w-16 text-center">{cfg.margin}%</span>
-        <span className="text-xs text-muted-foreground">Altere e veja os preços recalcularem abaixo em tempo real</span>
+        <span className="text-xs text-muted-foreground">Mude e os preços recalculam em tempo real</span>
       </div>
 
       {/* Search */}
@@ -284,7 +396,6 @@ export default function PricingPage() {
         <div className="space-y-3">
           {filtered.map(product => (
             <div key={product.id} className="bg-card border border-border rounded-xl overflow-hidden">
-              {/* Product header */}
               <div className="px-4 py-3 bg-muted/20 border-b border-border flex items-center gap-3">
                 <div className="flex-1">
                   <span className="font-semibold text-white text-sm">{product.name}</span>
@@ -293,7 +404,6 @@ export default function PricingPage() {
                 <span className="text-xs text-muted-foreground">{product.variations.length} variação(ões)</span>
               </div>
 
-              {/* Variations table */}
               <div className="overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead>
@@ -303,7 +413,7 @@ export default function PricingPage() {
                       <th className="px-4 py-2.5 text-right font-medium">Estoque</th>
                       <th className="px-4 py-2.5 text-right font-medium">Custo</th>
                       {MARKETPLACES.map(m => (
-                        <th key={m.key} className="px-4 py-2.5 text-right font-medium">
+                        <th key={m.key} className="px-4 py-2.5 text-right font-medium whitespace-nowrap">
                           <span className={`px-1.5 py-0.5 rounded text-xs font-semibold ${m.color}`}>{m.label}</span>
                         </th>
                       ))}
@@ -325,7 +435,7 @@ export default function PricingPage() {
                             </span>
                           </td>
 
-                          {/* Cost cell - editable by master */}
+                          {/* Cost — editable by master */}
                           <td className="px-4 py-2.5 text-right">
                             {isEditing ? (
                               <div className="flex items-center justify-end gap-1">
@@ -361,25 +471,31 @@ export default function PricingPage() {
                             )}
                           </td>
 
-                          {/* Calculated prices per marketplace */}
+                          {/* Calculated price per marketplace */}
                           {MARKETPLACES.map(m => {
-                            if (!hasCost || isInvalid) {
-                              return (
-                                <td key={m.key} className="px-4 py-2.5 text-right text-muted-foreground italic">
-                                  {!hasCost ? "—" : "inválido"}
-                                </td>
-                              );
+                            const feePct = cfg.fees[m.key] ?? m.defaultFee;
+                            const totalPct = feePct + cfg.tax + cfg.ads + cfg.returnRate + cfg.margin;
+                            const invalid = totalPct >= 100;
+
+                            if (!hasCost) {
+                              return <td key={m.key} className="px-4 py-2.5 text-right text-muted-foreground italic">—</td>;
                             }
-                            const price = calcSalePrice(cost, cfg.fees[m.key] ?? m.defaultFee, cfg.tax, cfg.margin);
-                            const feeAmt = Math.round(price * (cfg.fees[m.key] ?? m.defaultFee) / 100);
-                            const taxAmt = Math.round(price * cfg.tax / 100);
-                            const profit = price - cost - feeAmt - taxAmt;
+                            if (invalid) {
+                              return <td key={m.key} className="px-4 py-2.5 text-right text-red-400 text-[10px]">inválido</td>;
+                            }
+
+                            const price = calcSalePrice(cost, cfg.packagingCents, feePct, cfg.tax, cfg.ads, cfg.returnRate, cfg.margin);
+                            const feeAmt    = Math.round(price * feePct / 100);
+                            const taxAmt    = Math.round(price * cfg.tax / 100);
+                            const adsAmt    = Math.round(price * cfg.ads / 100);
+                            const returnAmt = Math.round(price * cfg.returnRate / 100);
+                            const netProfit = price - cost - cfg.packagingCents - feeAmt - taxAmt - adsAmt - returnAmt;
 
                             return (
                               <td key={m.key} className="px-4 py-2.5 text-right">
                                 <div className="font-bold text-green-300">{toReal(price)}</div>
                                 <div className="text-muted-foreground text-[10px]">
-                                  lucro: <span className="text-emerald-400">{toReal(profit)}</span>
+                                  lucro: <span className="text-emerald-400">{toReal(netProfit)}</span>
                                 </div>
                               </td>
                             );
