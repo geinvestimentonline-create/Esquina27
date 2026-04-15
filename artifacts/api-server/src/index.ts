@@ -23,13 +23,13 @@ async function ensureDefaultUsers() {
 
   logger.info("No users found — seeding default users...");
 
-  const masterHash = await bcrypt.hash("master123", 10);
+  const masterHash = await bcrypt.hash("G@lp4o27#Admin!", 10);
   const [master] = await db
     .insert(usersTable)
     .values({ username: "master", passwordHash: masterHash, name: "Administrador", role: "master" })
     .returning();
 
-  const operadorHash = await bcrypt.hash("operador123", 10);
+  const operadorHash = await bcrypt.hash("0p3r@dor#G27!", 10);
   const [operador] = await db
     .insert(usersTable)
     .values({ username: "operador", passwordHash: operadorHash, name: "Operador", role: "limited" })
@@ -51,7 +51,7 @@ async function ensureDefaultUsers() {
     backups: false,
   });
 
-  logger.info("Default users created: master/master123 and operador/operador123");
+  logger.info("Default users created with strong passwords");
 }
 
 async function start() {
