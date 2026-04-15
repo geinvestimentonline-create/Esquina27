@@ -5,17 +5,29 @@ import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
-import { Calculator, ChevronDown, ChevronUp, Search, Save, Pencil, Check, X } from "lucide-react";
+import { Calculator, ChevronDown, ChevronUp, Search, Save, Pencil, Check, X, Info } from "lucide-react";
 
-const MARKETPLACES = [
-  { key: "shopee", label: "Shopee",       color: "bg-orange-500/20 text-orange-300", defaultFee: 16 },
-  { key: "amazon", label: "Amazon",       color: "bg-yellow-500/20 text-yellow-300", defaultFee: 15 },
-  { key: "ml",     label: "Mercado Livre",color: "bg-yellow-400/20 text-yellow-200", defaultFee: 16 },
-  { key: "shein",  label: "Shein",        color: "bg-pink-500/20 text-pink-300",      defaultFee: 20 },
-  { key: "temu",   label: "Temu",         color: "bg-red-500/20 text-red-300",        defaultFee: 8  },
+interface MarketplaceDef {
+  key: string;
+  label: string;
+  shortLabel: string;
+  color: string;
+  defaultFee: number;
+  note?: string;
+}
+
+const MARKETPLACES: MarketplaceDef[] = [
+  { key: "shopee",      label: "Shopee",               shortLabel: "Shopee",      color: "bg-orange-500/20 text-orange-300",  defaultFee: 16 },
+  { key: "amazon",      label: "Amazon",               shortLabel: "Amazon",      color: "bg-yellow-500/20 text-yellow-300",  defaultFee: 15 },
+  { key: "ml_premium",  label: "ML Premium",            shortLabel: "ML Premium",  color: "bg-yellow-400/20 text-yellow-200",  defaultFee: 16,
+    note: "Frete grátis incluso. Para itens abaixo de R$79, ML cobra frete adicional do vendedor." },
+  { key: "ml_classico", label: "ML Clássico",           shortLabel: "ML Clássico", color: "bg-yellow-300/20 text-yellow-100",  defaultFee: 11,
+    note: "Comprador paga o frete. Vendedor não arca com custo de envio." },
+  { key: "shein",       label: "Shein",                shortLabel: "Shein",       color: "bg-pink-500/20 text-pink-300",      defaultFee: 20 },
+  { key: "temu",        label: "Temu",                 shortLabel: "Temu",        color: "bg-red-500/20 text-red-300",        defaultFee: 8  },
 ];
 
-const STORAGE_KEY = "galpao27_pricing_cfg_v2";
+const STORAGE_KEY = "galpao27_pricing_cfg_v3";
 
 interface PricingConfig {
   tax: number;
@@ -24,20 +36,22 @@ interface PricingConfig {
   ads: number;
   returnRate: number;
   packagingCents: number;
+  mlPremiumShippingCents: number;
 }
 
 function loadConfig(): PricingConfig {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw);
+      const p = JSON.parse(raw);
       return {
-        tax: parsed.tax ?? 12,
-        fees: parsed.fees ?? Object.fromEntries(MARKETPLACES.map(m => [m.key, m.defaultFee])),
-        margin: parsed.margin ?? 20,
-        ads: parsed.ads ?? 0,
-        returnRate: parsed.returnRate ?? 0,
-        packagingCents: parsed.packagingCents ?? 0,
+        tax:                    p.tax                    ?? 12,
+        fees:                   p.fees                   ?? Object.fromEntries(MARKETPLACES.map(m => [m.key, m.defaultFee])),
+        margin:                 p.margin                 ?? 20,
+        ads:                    p.ads                    ?? 0,
+        returnRate:             p.returnRate             ?? 0,
+        packagingCents:         p.packagingCents         ?? 0,
+        mlPremiumShippingCents: p.mlPremiumShippingCents ?? 0,
       };
     }
   } catch {}
@@ -48,6 +62,7 @@ function loadConfig(): PricingConfig {
     ads: 0,
     returnRate: 0,
     packagingCents: 0,
+    mlPremiumShippingCents: 0,
   };
 }
 
@@ -57,19 +72,14 @@ function saveConfig(cfg: PricingConfig) {
 
 /**
  * Fórmula:
- *   Preço = (Custo + Embalagem) ÷ (1 − Taxa Marketplace − Imposto − Margem − Publicidade − Devolução)
+ *   Preço = (Custo + Embalagem + FreteExtra) ÷ (1 − Taxa − Imposto − Ads − Devolução − Margem)
  *
- * Garante que após pagar:
- *   - Custo do produto + embalagem (fixos)
- *   - Taxa do marketplace  (% do preço)
- *   - Imposto              (% do preço)
- *   - Publicidade          (% do preço)
- *   - Provisão de devoluções (% do preço)
- *   - Sobra a margem líquida desejada (% do preço)
+ * "FreteExtra" é usado apenas no ML Premium para itens abaixo do limiar de frete grátis.
  */
 function calcSalePrice(
   costCents: number,
   packagingCents: number,
+  extraFixedCents: number,
   feePct: number,
   taxPct: number,
   adsPct: number,
@@ -78,7 +88,7 @@ function calcSalePrice(
 ): number {
   const denominator = 1 - (feePct + taxPct + adsPct + returnPct + marginPct) / 100;
   if (denominator <= 0) return 0;
-  return Math.ceil((costCents + packagingCents) / denominator);
+  return Math.ceil((costCents + packagingCents + extraFixedCents) / denominator);
 }
 
 function toReal(cents: number): string {
@@ -145,8 +155,7 @@ export default function PricingPage() {
   }
 
   function setFee(mkey: string, val: string) {
-    const n = parsePct(val);
-    setCfg(prev => ({ ...prev, fees: { ...prev.fees, [mkey]: n } }));
+    setCfg(prev => ({ ...prev, fees: { ...prev.fees, [mkey]: parsePct(val) } }));
   }
 
   function handleSaveConfig() {
@@ -163,12 +172,11 @@ export default function PricingPage() {
     savePriceMutation.mutate({ id: v.id, costPriceCents: parseCents(editCost) });
   }
 
-  const totalPctAllMps = MARKETPLACES.reduce((s, m) => s + (cfg.fees[m.key] ?? m.defaultFee), 0);
+  function getExtraFixed(mkey: string): number {
+    return mkey === "ml_premium" ? cfg.mlPremiumShippingCents : 0;
+  }
+
   const fixedPct = cfg.tax + cfg.ads + cfg.returnRate + cfg.margin;
-  const isInvalidForAny = MARKETPLACES.some(m => {
-    const total = (cfg.fees[m.key] ?? m.defaultFee) + fixedPct;
-    return total >= 100;
-  });
 
   const filtered = products.filter(p => {
     if (!search.trim()) return true;
@@ -182,7 +190,7 @@ export default function PricingPage() {
   });
 
   const exampleCost = 2500;
-  const exampleShopee = calcSalePrice(exampleCost, cfg.packagingCents, cfg.fees.shopee ?? 16, cfg.tax, cfg.ads, cfg.returnRate, cfg.margin);
+  const exampleMlPremium = calcSalePrice(exampleCost, cfg.packagingCents, cfg.mlPremiumShippingCents, cfg.fees.ml_premium ?? 16, cfg.tax, cfg.ads, cfg.returnRate, cfg.margin);
 
   return (
     <div className="p-6 space-y-5">
@@ -215,21 +223,42 @@ export default function PricingPage() {
                 <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
                   Taxas dos Marketplaces (%)
                 </p>
-                <div className="space-y-2.5">
+                <div className="space-y-3">
                   {MARKETPLACES.map(m => {
                     const total = (cfg.fees[m.key] ?? m.defaultFee) + fixedPct;
                     const invalid = total >= 100;
                     return (
-                      <div key={m.key} className="flex items-center gap-2">
-                        <span className={`px-2 py-0.5 rounded text-xs font-semibold w-32 shrink-0 ${m.color}`}>{m.label}</span>
-                        <Input
-                          value={String(cfg.fees[m.key] ?? m.defaultFee)}
-                          onChange={e => setFee(m.key, e.target.value)}
-                          className={`w-20 h-8 text-sm text-right ${invalid ? "border-red-500" : ""}`}
-                          type="number" min={0} max={99} step={0.1}
-                        />
-                        <span className="text-muted-foreground text-sm">%</span>
-                        {invalid && <span className="text-xs text-red-400">soma &gt; 100%</span>}
+                      <div key={m.key}>
+                        <div className="flex items-center gap-2">
+                          <span className={`px-2 py-0.5 rounded text-xs font-semibold w-28 shrink-0 ${m.color}`}>{m.shortLabel}</span>
+                          <Input
+                            value={String(cfg.fees[m.key] ?? m.defaultFee)}
+                            onChange={e => setFee(m.key, e.target.value)}
+                            className={`w-20 h-8 text-sm text-right ${invalid ? "border-red-500" : ""}`}
+                            type="number" min={0} max={99} step={0.1}
+                          />
+                          <span className="text-muted-foreground text-sm">%</span>
+                          {invalid && <span className="text-xs text-red-400">soma ≥ 100%</span>}
+                        </div>
+                        {m.note && (
+                          <div className="flex items-start gap-1 mt-1 ml-30 pl-[7.5rem]">
+                            <Info size={10} className="text-muted-foreground/60 mt-0.5 shrink-0" />
+                            <p className="text-[10px] text-muted-foreground/60 leading-tight">{m.note}</p>
+                          </div>
+                        )}
+                        {/* ML Premium shipping surcharge */}
+                        {m.key === "ml_premium" && (
+                          <div className="ml-[7.5rem] mt-1.5 flex items-center gap-2">
+                            <span className="text-[10px] text-muted-foreground whitespace-nowrap">+ Frete extra (itens &lt; R$79)</span>
+                            <span className="text-muted-foreground text-xs">R$</span>
+                            <Input
+                              value={(cfg.mlPremiumShippingCents / 100).toFixed(2).replace(".", ",")}
+                              onChange={e => set("mlPremiumShippingCents", parseCents(e.target.value))}
+                              className="w-20 h-7 text-xs text-right"
+                              placeholder="0,00"
+                            />
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -239,61 +268,45 @@ export default function PricingPage() {
               {/* Col 2: Operational costs */}
               <div className="space-y-4">
                 <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
-                  Custos Operacionais
+                  Custos Operacionais (todos os canais)
                 </p>
 
-                {/* Tax */}
                 <div>
                   <label className="text-xs text-muted-foreground mb-1.5 block">
                     Alíquota de Imposto (%)
                     <span className="ml-1 text-muted-foreground/60">· Simples ≈ 6–15%</span>
                   </label>
                   <div className="flex items-center gap-2">
-                    <Input
-                      value={String(cfg.tax)}
-                      onChange={e => set("tax", parsePct(e.target.value))}
-                      className="w-24 h-8 text-sm text-right"
-                      type="number" min={0} max={50} step={0.1}
-                    />
+                    <Input value={String(cfg.tax)} onChange={e => set("tax", parsePct(e.target.value))}
+                      className="w-24 h-8 text-sm text-right" type="number" min={0} max={50} step={0.1} />
                     <span className="text-muted-foreground text-sm">%</span>
                   </div>
                 </div>
 
-                {/* Ads */}
                 <div>
                   <label className="text-xs text-muted-foreground mb-1.5 block">
                     Publicidade / Ads (% do preço de venda)
                     <span className="ml-1 text-muted-foreground/60">· investimento em anúncios</span>
                   </label>
                   <div className="flex items-center gap-2">
-                    <Input
-                      value={String(cfg.ads)}
-                      onChange={e => set("ads", parsePct(e.target.value))}
-                      className="w-24 h-8 text-sm text-right"
-                      type="number" min={0} max={50} step={0.1}
-                    />
+                    <Input value={String(cfg.ads)} onChange={e => set("ads", parsePct(e.target.value))}
+                      className="w-24 h-8 text-sm text-right" type="number" min={0} max={50} step={0.1} />
                     <span className="text-muted-foreground text-sm">%</span>
                   </div>
                 </div>
 
-                {/* Return rate */}
                 <div>
                   <label className="text-xs text-muted-foreground mb-1.5 block">
                     Taxa de Devolução (% do preço de venda)
-                    <span className="ml-1 text-muted-foreground/60">· provisão para estornos/devoluções</span>
+                    <span className="ml-1 text-muted-foreground/60">· provisão para estornos</span>
                   </label>
                   <div className="flex items-center gap-2">
-                    <Input
-                      value={String(cfg.returnRate)}
-                      onChange={e => set("returnRate", parsePct(e.target.value))}
-                      className="w-24 h-8 text-sm text-right"
-                      type="number" min={0} max={30} step={0.1}
-                    />
+                    <Input value={String(cfg.returnRate)} onChange={e => set("returnRate", parsePct(e.target.value))}
+                      className="w-24 h-8 text-sm text-right" type="number" min={0} max={30} step={0.1} />
                     <span className="text-muted-foreground text-sm">%</span>
                   </div>
                 </div>
 
-                {/* Packaging */}
                 <div>
                   <label className="text-xs text-muted-foreground mb-1.5 block">
                     Embalagem (R$ fixo por unidade)
@@ -304,8 +317,7 @@ export default function PricingPage() {
                     <Input
                       value={(cfg.packagingCents / 100).toFixed(2).replace(".", ",")}
                       onChange={e => set("packagingCents", parseCents(e.target.value))}
-                      className="w-24 h-8 text-sm text-right"
-                      placeholder="0,00"
+                      className="w-24 h-8 text-sm text-right" placeholder="0,00"
                     />
                     <span className="text-xs text-muted-foreground">por unidade</span>
                   </div>
@@ -319,34 +331,31 @@ export default function PricingPage() {
                     <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Margem de Lucro Líquida</p>
                     <span className="text-2xl font-bold text-indigo-300">{cfg.margin}%</span>
                   </div>
-                  <Slider
-                    min={5} max={50} step={1}
-                    value={[cfg.margin]}
-                    onValueChange={([v]) => set("margin", v)}
-                    className="w-full"
-                  />
+                  <Slider min={5} max={50} step={1} value={[cfg.margin]}
+                    onValueChange={([v]) => set("margin", v)} className="w-full" />
                   <div className="flex justify-between text-xs text-muted-foreground mt-1">
                     <span>5%</span><span>25%</span><span>50%</span>
                   </div>
                 </div>
 
-                {/* Formula box */}
                 <div className="bg-muted/20 border border-border rounded-lg p-3 text-xs space-y-1.5">
                   <p className="text-white font-semibold text-sm">Fórmula</p>
-                  <p className="text-muted-foreground font-mono">
-                    Preço = (Custo + Embalagem) ÷ (1 − Taxas)
+                  <p className="text-muted-foreground font-mono text-[10px] leading-relaxed">
+                    Preço = (Custo + Embalagem + Frete*) ÷ (1 − Taxas)
                   </p>
+                  <p className="text-muted-foreground/60 text-[9px]">* Frete extra só no ML Premium</p>
                   <div className="border-t border-border/50 pt-1.5 space-y-0.5 text-muted-foreground">
                     <div className="flex justify-between"><span>Imposto</span><span className="text-white">{cfg.tax}%</span></div>
                     <div className="flex justify-between"><span>Publicidade</span><span className="text-white">{cfg.ads}%</span></div>
                     <div className="flex justify-between"><span>Devolução</span><span className="text-white">{cfg.returnRate}%</span></div>
                     <div className="flex justify-between"><span>Embalagem</span><span className="text-white">{toReal(cfg.packagingCents)}/un</span></div>
+                    <div className="flex justify-between"><span>Frete ML Premium</span><span className="text-yellow-300">{toReal(cfg.mlPremiumShippingCents)}/un</span></div>
                     <div className="flex justify-between"><span>Margem líquida</span><span className="text-indigo-300">{cfg.margin}%</span></div>
                   </div>
-                  <div className="border-t border-border/50 pt-1.5 text-muted-foreground">
-                    Exemplo Shopee (custo R$25):
+                  <div className="border-t border-border/50 pt-1.5 text-muted-foreground text-[10px]">
+                    Exemplo ML Premium (custo R$25):
                     <span className="text-green-300 font-bold ml-1">
-                      {exampleShopee > 0 ? toReal(exampleShopee) : "inválido"}
+                      {exampleMlPremium > 0 ? toReal(exampleMlPremium) : "inválido"}
                     </span>
                   </div>
                 </div>
@@ -364,11 +373,8 @@ export default function PricingPage() {
       <div className="bg-card border border-border rounded-xl px-5 py-4 flex items-center gap-5 flex-wrap">
         <span className="text-sm font-semibold text-white shrink-0">Margem rápida:</span>
         <div className="flex-1 min-w-48">
-          <Slider
-            min={5} max={50} step={1}
-            value={[cfg.margin]}
-            onValueChange={([v]) => setCfg(prev => ({ ...prev, margin: v }))}
-          />
+          <Slider min={5} max={50} step={1} value={[cfg.margin]}
+            onValueChange={([v]) => setCfg(prev => ({ ...prev, margin: v }))} />
         </div>
         <span className="text-2xl font-bold text-indigo-300 w-16 text-center">{cfg.margin}%</span>
         <span className="text-xs text-muted-foreground">Mude e os preços recalculam em tempo real</span>
@@ -377,12 +383,21 @@ export default function PricingPage() {
       {/* Search */}
       <div className="relative">
         <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          className="pl-9"
-          placeholder="Buscar produto, código ou SKU..."
-          value={search}
-          onChange={e => setSearch(e.target.value)}
-        />
+        <Input className="pl-9" placeholder="Buscar produto, código ou SKU..."
+          value={search} onChange={e => setSearch(e.target.value)} />
+      </div>
+
+      {/* ML info banner */}
+      <div className="bg-yellow-900/20 border border-yellow-600/30 rounded-lg px-4 py-3 text-xs text-yellow-200/80 flex gap-2">
+        <Info size={13} className="text-yellow-400 shrink-0 mt-0.5" />
+        <div>
+          <span className="font-semibold text-yellow-300">Mercado Livre — diferença entre Premium e Clássico:</span>{" "}
+          <span className="text-yellow-200/70">
+            No <strong>Premium</strong> (≈16%) o frete é grátis para o comprador — o vendedor arca com o envio embutido na taxa.
+            Para produtos abaixo de R$79, o ML cobra um frete adicional fixo (~R$6–12) do vendedor; configure esse valor acima.
+            No <strong>Clássico</strong> (≈11%) o comprador paga o frete, por isso a taxa da plataforma é menor.
+          </span>
+        </div>
       </div>
 
       {/* Products Table */}
@@ -414,7 +429,7 @@ export default function PricingPage() {
                       <th className="px-4 py-2.5 text-right font-medium">Custo</th>
                       {MARKETPLACES.map(m => (
                         <th key={m.key} className="px-4 py-2.5 text-right font-medium whitespace-nowrap">
-                          <span className={`px-1.5 py-0.5 rounded text-xs font-semibold ${m.color}`}>{m.label}</span>
+                          <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${m.color}`}>{m.shortLabel}</span>
                         </th>
                       ))}
                     </tr>
@@ -444,15 +459,10 @@ export default function PricingPage() {
                                   value={editCost}
                                   onChange={e => setEditCost(e.target.value)}
                                   onKeyDown={e => { if (e.key === "Enter") commitEdit(v); if (e.key === "Escape") setEditingId(null); }}
-                                  className="w-24 h-6 text-xs text-right py-0"
-                                  autoFocus
+                                  className="w-24 h-6 text-xs text-right py-0" autoFocus
                                 />
-                                <button onClick={() => commitEdit(v)} className="text-green-400 hover:text-green-300 ml-1">
-                                  <Check size={13} />
-                                </button>
-                                <button onClick={() => setEditingId(null)} className="text-red-400 hover:text-red-300">
-                                  <X size={13} />
-                                </button>
+                                <button onClick={() => commitEdit(v)} className="text-green-400 hover:text-green-300 ml-1"><Check size={13} /></button>
+                                <button onClick={() => setEditingId(null)} className="text-red-400 hover:text-red-300"><X size={13} /></button>
                               </div>
                             ) : (
                               <div className="flex items-center justify-end gap-1.5 group">
@@ -460,10 +470,8 @@ export default function PricingPage() {
                                   {hasCost ? toReal(cost) : "não definido"}
                                 </span>
                                 {isMaster && (
-                                  <button
-                                    onClick={() => startEdit(v)}
-                                    className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-white"
-                                  >
+                                  <button onClick={() => startEdit(v)}
+                                    className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-white">
                                     <Pencil size={11} />
                                   </button>
                                 )}
@@ -474,8 +482,9 @@ export default function PricingPage() {
                           {/* Calculated price per marketplace */}
                           {MARKETPLACES.map(m => {
                             const feePct = cfg.fees[m.key] ?? m.defaultFee;
-                            const totalPct = feePct + cfg.tax + cfg.ads + cfg.returnRate + cfg.margin;
+                            const totalPct = feePct + fixedPct;
                             const invalid = totalPct >= 100;
+                            const extra = getExtraFixed(m.key);
 
                             if (!hasCost) {
                               return <td key={m.key} className="px-4 py-2.5 text-right text-muted-foreground italic">—</td>;
@@ -484,12 +493,12 @@ export default function PricingPage() {
                               return <td key={m.key} className="px-4 py-2.5 text-right text-red-400 text-[10px]">inválido</td>;
                             }
 
-                            const price = calcSalePrice(cost, cfg.packagingCents, feePct, cfg.tax, cfg.ads, cfg.returnRate, cfg.margin);
+                            const price = calcSalePrice(cost, cfg.packagingCents, extra, feePct, cfg.tax, cfg.ads, cfg.returnRate, cfg.margin);
                             const feeAmt    = Math.round(price * feePct / 100);
                             const taxAmt    = Math.round(price * cfg.tax / 100);
                             const adsAmt    = Math.round(price * cfg.ads / 100);
                             const returnAmt = Math.round(price * cfg.returnRate / 100);
-                            const netProfit = price - cost - cfg.packagingCents - feeAmt - taxAmt - adsAmt - returnAmt;
+                            const netProfit = price - cost - cfg.packagingCents - extra - feeAmt - taxAmt - adsAmt - returnAmt;
 
                             return (
                               <td key={m.key} className="px-4 py-2.5 text-right">
@@ -497,6 +506,11 @@ export default function PricingPage() {
                                 <div className="text-muted-foreground text-[10px]">
                                   lucro: <span className="text-emerald-400">{toReal(netProfit)}</span>
                                 </div>
+                                {m.key === "ml_premium" && extra > 0 && (
+                                  <div className="text-yellow-400/70 text-[9px]">
+                                    +{toReal(extra)} frete
+                                  </div>
+                                )}
                               </td>
                             );
                           })}
