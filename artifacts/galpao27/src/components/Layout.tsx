@@ -21,6 +21,7 @@ import {
   X,
   Lock,
   FileUp,
+  Receipt,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -54,6 +55,7 @@ const navItems: NavItem[] = [
   { label: "Cadastro", href: "/products", icon: <Package size={18} />, permission: "productRegistration" },
   { label: "Estoque", href: "/inventory", icon: <ClipboardList size={18} />, permission: "stockConsultation" },
   { label: "Histórico", href: "/history", icon: <History size={18} /> },
+  { label: "Faturamento", href: "/billing", icon: <Receipt size={18} /> },
   { label: "Alertas", href: "/alerts", icon: <AlertTriangle size={18} /> },
   { label: "Vincular SKU", href: "/sku-links", icon: <Link2 size={18} />, permission: "skuLinking" },
   { label: "Fotos", href: "/photos", icon: <Image size={18} />, permission: "photoManagement" },

@@ -20,6 +20,8 @@ export const productVariationsTable = pgTable("product_variations", {
   sku: text("sku").notNull().unique(),
   externalSku: text("external_sku"),
   quantity: integer("quantity").notNull().default(0),
+  costPriceCents: integer("cost_price_cents").notNull().default(0),
+  salePriceCents: integer("sale_price_cents").notNull().default(0),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });

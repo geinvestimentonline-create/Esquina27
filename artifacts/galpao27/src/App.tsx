@@ -20,6 +20,7 @@ import PhotosPage from "@/pages/photos";
 import UsersPage from "@/pages/users";
 import SettingsPage from "@/pages/settings";
 import ImportPage from "@/pages/import";
+import BillingPage from "@/pages/billing";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -66,6 +67,7 @@ function AppRoutes() {
         <Route path="/users" component={UsersPage} />
         <Route path="/settings" component={SettingsPage} />
         <Route path="/import" component={ImportPage} />
+        <Route path="/billing" component={BillingPage} />
         <Route component={NotFound} />
       </Switch>
     </Layout>
