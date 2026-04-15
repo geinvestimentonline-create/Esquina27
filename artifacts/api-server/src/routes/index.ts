@@ -10,6 +10,7 @@ import historyRouter from "./history";
 import skuLinksRouter from "./sku-links";
 import importRouter from "./import";
 import ordersRouter from "./orders";
+import pricingRouter from "./pricing";
 
 const router: IRouter = Router();
 
@@ -18,6 +19,7 @@ router.use(authRouter);
 router.use(usersRouter);
 router.use(importRouter);
 router.use(ordersRouter);
+router.use(pricingRouter);
 router.use(productsRouter);
 router.use(variationsRouter);
 router.use(movementsRouter);

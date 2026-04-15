@@ -36,18 +36,28 @@ router.get("/dashboard/summary", requireAuth, async (_req, res): Promise<void> =
     else if (v.quantity <= (v.lowStockThreshold ?? 5)) lowStockCount++;
   }
 
-  const todayMovements = await db
-    .select({ quantity: stockMovementsTable.quantity })
+  const todayExits = await db
+    .select({
+      quantity: stockMovementsTable.quantity,
+      costPriceCents: productVariationsTable.costPriceCents,
+    })
     .from(stockMovementsTable)
+    .leftJoin(productVariationsTable, eq(stockMovementsTable.variationId, productVariationsTable.id))
     .where(and(eq(stockMovementsTable.type, "exit"), gte(stockMovementsTable.createdAt, startOfToday)));
 
-  const monthMovements = await db
-    .select({ quantity: stockMovementsTable.quantity })
+  const monthExits = await db
+    .select({
+      quantity: stockMovementsTable.quantity,
+      costPriceCents: productVariationsTable.costPriceCents,
+    })
     .from(stockMovementsTable)
+    .leftJoin(productVariationsTable, eq(stockMovementsTable.variationId, productVariationsTable.id))
     .where(and(eq(stockMovementsTable.type, "exit"), gte(stockMovementsTable.createdAt, startOfMonth)));
 
-  const unitsSoldToday = todayMovements.reduce((sum, m) => sum + m.quantity, 0);
-  const unitsSoldMonth = monthMovements.reduce((sum, m) => sum + m.quantity, 0);
+  const unitsSoldToday = todayExits.reduce((sum, m) => sum + m.quantity, 0);
+  const unitsSoldMonth = monthExits.reduce((sum, m) => sum + m.quantity, 0);
+  const costTodayCents = todayExits.reduce((sum, m) => sum + m.quantity * (m.costPriceCents ?? 0), 0);
+  const costMonthCents = monthExits.reduce((sum, m) => sum + m.quantity * (m.costPriceCents ?? 0), 0);
 
   res.json({
     totalProducts: Number(productsResult[0].count),
@@ -57,6 +67,8 @@ router.get("/dashboard/summary", requireAuth, async (_req, res): Promise<void> =
     zeroStockCount,
     unitsSoldToday,
     unitsSoldMonth,
+    costTodayCents,
+    costMonthCents,
   });
 });
 

@@ -72,7 +72,7 @@ export default function Dashboard() {
       </div>
 
       {/* Sales stats */}
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <Card className="border-card-border">
           <CardContent className="p-5">
             <div className="flex items-center gap-2 mb-1">
@@ -91,6 +91,34 @@ export default function Dashboard() {
             </div>
             <p className="text-3xl font-bold text-foreground">{summary?.unitsSoldMonth ?? 0}</p>
             <p className="text-muted-foreground text-xs mt-1">unidades saídas</p>
+          </CardContent>
+        </Card>
+        <Card className="border-card-border">
+          <CardContent className="p-5">
+            <div className="flex items-center gap-2 mb-1">
+              <ArrowUpRight size={16} className="text-amber-600" />
+              <p className="text-muted-foreground text-xs font-medium uppercase tracking-wide">Custo de Saídas Hoje</p>
+            </div>
+            <p className="text-2xl font-bold text-foreground">
+              {summary?.costTodayCents != null
+                ? (summary.costTodayCents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })
+                : "R$ 0,00"}
+            </p>
+            <p className="text-muted-foreground text-xs mt-1">custo total das saídas</p>
+          </CardContent>
+        </Card>
+        <Card className="border-card-border">
+          <CardContent className="p-5">
+            <div className="flex items-center gap-2 mb-1">
+              <ArrowUpRight size={16} className="text-rose-600" />
+              <p className="text-muted-foreground text-xs font-medium uppercase tracking-wide">Custo de Saídas no Mês</p>
+            </div>
+            <p className="text-2xl font-bold text-foreground">
+              {summary?.costMonthCents != null
+                ? (summary.costMonthCents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })
+                : "R$ 0,00"}
+            </p>
+            <p className="text-muted-foreground text-xs mt-1">custo total do mês</p>
           </CardContent>
         </Card>
       </div>
