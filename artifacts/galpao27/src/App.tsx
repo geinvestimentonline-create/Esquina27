@@ -129,8 +129,12 @@ function AppRoutes() {
         <Route path="/mobile">
           <Guard permission="mobileView"><MobilePage /></Guard>
         </Route>
-        <Route path="/billing" component={BillingPage} />
-        <Route path="/pricing" component={PricingPage} />
+        <Route path="/billing">
+          <Guard masterOnly><BillingPage /></Guard>
+        </Route>
+        <Route path="/pricing">
+          <Guard masterOnly><PricingPage /></Guard>
+        </Route>
         <Route path="/settings" component={SettingsPage} />
         <Route path="/users">
           <Guard masterOnly><UsersPage /></Guard>
