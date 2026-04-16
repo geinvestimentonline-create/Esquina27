@@ -14,12 +14,12 @@ export type PrintLabelSize = "60x40" | "50x25";
 const PAGE_SIZE: Record<PrintLabelSize, { w: string; h: string; qrMm: number; fontSize: { sku: string; name: string; tag: string; ext: string }; imgMm: number; gap: string; pad: string }> = {
   "60x40": {
     w: "60mm", h: "40mm", qrMm: 26, imgMm: 26,
-    fontSize: { sku: "6pt", name: "5pt", tag: "5pt", ext: "4.5pt" },
+    fontSize: { sku: "9pt", name: "6pt", tag: "6pt", ext: "5.5pt" },
     gap: "3mm", pad: "2.5mm",
   },
   "50x25": {
     w: "50mm", h: "25mm", qrMm: 17, imgMm: 17,
-    fontSize: { sku: "5pt", name: "4pt", tag: "4pt", ext: "3.5pt" },
+    fontSize: { sku: "7.5pt", name: "5pt", tag: "5pt", ext: "4.5pt" },
     gap: "2mm", pad: "2mm",
   },
 };
