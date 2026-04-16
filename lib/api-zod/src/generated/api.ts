@@ -366,6 +366,8 @@ export const ListAllVariationsQueryParams = zod.object({
   limit: zod.coerce.number().optional(),
   sortBy: zod.coerce.string().optional(),
   sortOrder: zod.coerce.string().optional(),
+  noPhoto: zod.coerce.boolean().optional(),
+  noExternalSku: zod.coerce.boolean().optional(),
 });
 
 export const ListAllVariationsResponse = zod.object({

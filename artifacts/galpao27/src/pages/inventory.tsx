@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import {
   useListAllVariations,
   useDeleteVariation,
@@ -66,6 +66,8 @@ async function resizeImageToBase64(file: File, maxPx = 800): Promise<{ imageData
 export default function InventoryPage() {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
+  const [noPhoto, setNoPhoto] = useState(false);
+  const [noExternalSku, setNoExternalSku] = useState(false);
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(25);
   const [deleteId, setDeleteId] = useState<number | null>(null);
@@ -93,10 +95,22 @@ export default function InventoryPage() {
   const queryClient = useQueryClient();
   const [, navigate] = useLocation();
 
-  const { data, isLoading } = useListAllVariations(
-    { search: search || undefined, status: status !== "all" ? status : undefined, page, limit },
-    { query: { queryKey: getListAllVariationsQueryKey({ search, status: status !== "all" ? status : undefined, page, limit }) } }
-  );
+  const queryParams = {
+    search: search || undefined,
+    status: status !== "all" ? status : undefined,
+    noPhoto: noPhoto || undefined,
+    noExternalSku: noExternalSku || undefined,
+    page,
+    limit,
+  };
+  const { data, isLoading } = useListAllVariations(queryParams);
+
+  // Reset to page 1 when filters change or when current page exceeds total
+  useEffect(() => {
+    if (data && page > Math.ceil(data.total / limit)) {
+      setPage(1);
+    }
+  }, [data, page, limit]);
 
   const deleteVariation = useDeleteVariation();
   const updateProduct = useUpdateProduct();
@@ -291,7 +305,8 @@ export default function InventoryPage() {
 
       {/* Filters */}
       <Card className="border-card-border">
-        <CardContent className="p-4">
+        <CardContent className="p-4 space-y-3">
+          {/* Row 1: search + status + limit + select-all */}
           <div className="flex flex-wrap gap-3 items-center">
             <div className="relative flex-1 min-w-48">
               <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
@@ -337,6 +352,39 @@ export default function InventoryPage() {
               {allCurrentSelected ? <CheckSquare size={15} /> : <Square size={15} />}
               {allCurrentSelected ? "Desmarcar todos" : "Selecionar todos"}
             </Button>
+          </div>
+
+          {/* Row 2: quality filters */}
+          <div className="flex flex-wrap gap-2 items-center">
+            <span className="text-xs font-medium text-muted-foreground shrink-0">Filtrar pendências:</span>
+            <button
+              onClick={() => { setNoPhoto(v => !v); setPage(1); }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-medium transition-colors ${
+                noPhoto
+                  ? "bg-amber-500/20 border-amber-500/50 text-amber-300"
+                  : "bg-transparent border-border text-muted-foreground hover:border-amber-500/40 hover:text-amber-300/80"
+              }`}
+            >
+              <ImageOff size={12} /> Sem foto
+            </button>
+            <button
+              onClick={() => { setNoExternalSku(v => !v); setPage(1); }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-medium transition-colors ${
+                noExternalSku
+                  ? "bg-purple-500/20 border-purple-500/50 text-purple-300"
+                  : "bg-transparent border-border text-muted-foreground hover:border-purple-500/40 hover:text-purple-300/80"
+              }`}
+            >
+              <QrCode size={12} /> Sem cód. externo
+            </button>
+            {(noPhoto || noExternalSku) && (
+              <button
+                onClick={() => { setNoPhoto(false); setNoExternalSku(false); setPage(1); }}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs text-muted-foreground hover:text-foreground transition-colors"
+              >
+                <X size={11} /> Limpar filtros
+              </button>
+            )}
           </div>
         </CardContent>
       </Card>

@@ -38,6 +38,8 @@ router.get("/variations", requireAuth, async (req, res): Promise<void> => {
   const limit = query.success ? (query.data.limit ?? 25) : 25;
   const search = query.success ? (query.data.search ?? "") : "";
   const status = query.success ? (query.data.status ?? "") : "";
+  const noPhoto = query.success ? (query.data.noPhoto ?? false) : false;
+  const noExternalSku = query.success ? (query.data.noExternalSku ?? false) : false;
   const offset = (page - 1) * limit;
 
   const allVariations = await db
@@ -68,6 +70,14 @@ router.get("/variations", requireAuth, async (req, res): Promise<void> => {
       const s = getStatus(r.variation.quantity, r.product.lowStockThreshold);
       return s === status;
     });
+  }
+
+  if (noPhoto) {
+    filtered = filtered.filter(r => !r.product.imageUrl);
+  }
+
+  if (noExternalSku) {
+    filtered = filtered.filter(r => !r.variation.externalSku);
   }
 
   const total = filtered.length;

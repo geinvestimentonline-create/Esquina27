@@ -13,4 +13,6 @@ export type ListAllVariationsParams = {
   limit?: number;
   sortBy?: string;
   sortOrder?: string;
+  noPhoto?: boolean;
+  noExternalSku?: boolean;
 };
