@@ -91,14 +91,11 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
   const isVisible = (item: NavItem) => {
     if (item.masterOnly && !isMaster) return false;
+    if (item.permission && !isMaster && !hasPermission(item.permission)) return false;
     return true;
   };
 
-  const isLocked = (item: NavItem) => {
-    if (!item.permission) return false;
-    if (isMaster) return false;
-    return !hasPermission(item.permission);
-  };
+  const isLocked = (_item: NavItem) => false;
 
   const NavLink = ({ item }: { item: NavItem }) => {
     if (!isVisible(item)) return null;

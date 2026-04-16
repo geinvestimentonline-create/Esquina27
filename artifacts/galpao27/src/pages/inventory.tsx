@@ -352,7 +352,7 @@ export default function InventoryPage() {
                     {allCurrentSelected ? <CheckSquare size={16} className="text-indigo-400" /> : <Square size={16} />}
                   </button>
                 </th>
-                <th className="text-left px-4 py-3 font-medium text-muted-foreground w-16">Foto</th>
+                <th className="text-left px-4 py-3 font-medium text-muted-foreground w-24">Foto</th>
                 <th className="text-left px-4 py-3 font-medium text-muted-foreground">Produto</th>
                 <th className="text-left px-4 py-3 font-medium text-muted-foreground">Código</th>
                 <th className="text-left px-4 py-3 font-medium text-muted-foreground">Cor</th>
@@ -399,18 +399,18 @@ export default function InventoryPage() {
                     </td>
 
                     {/* Photo */}
-                    <td className="px-4 py-3">
-                      <div className="relative w-11 h-11 group">
+                    <td className="px-4 py-2">
+                      <div className="relative w-16 h-16 group">
                         {isUploading ? (
-                          <div className="w-11 h-11 rounded-md bg-muted flex items-center justify-center">
-                            <Loader2 size={16} className="animate-spin text-muted-foreground" />
+                          <div className="w-16 h-16 rounded-lg bg-muted flex items-center justify-center">
+                            <Loader2 size={20} className="animate-spin text-muted-foreground" />
                           </div>
                         ) : v.productImageUrl ? (
                           <>
                             <img
                               src={v.productImageUrl}
                               alt=""
-                              className="w-11 h-11 rounded-md object-cover cursor-pointer"
+                              className="w-16 h-16 rounded-lg object-cover cursor-pointer"
                               onClick={() => handlePhotoClick(v.productId)}
                             />
                             {/* Remove photo button */}
@@ -423,20 +423,22 @@ export default function InventoryPage() {
                             </button>
                             {/* Replace overlay */}
                             <div
-                              className="absolute inset-0 rounded-md bg-black/50 hidden group-hover:flex items-center justify-center cursor-pointer"
+                              className="absolute inset-0 rounded-lg bg-black/50 hidden group-hover:flex items-center justify-center cursor-pointer"
                               onClick={() => handlePhotoClick(v.productId)}
                             >
-                              <Camera size={14} className="text-white" />
+                              <Camera size={18} className="text-white" />
                             </div>
                           </>
                         ) : (
                           <button
                             onClick={() => handlePhotoClick(v.productId)}
-                            className="w-11 h-11 rounded-md bg-muted flex items-center justify-center hover:bg-muted/60 hover:border hover:border-dashed hover:border-primary/50 transition-all group/btn"
+                            className="w-16 h-16 rounded-lg bg-muted flex flex-col items-center justify-center gap-1 hover:bg-muted/60 hover:border hover:border-dashed hover:border-primary/50 transition-all group/btn"
                             title="Adicionar foto"
                           >
-                            <Package size={14} className="text-muted-foreground group-hover/btn:hidden" />
-                            <Camera size={14} className="text-primary hidden group-hover/btn:block" />
+                            <Package size={18} className="text-muted-foreground group-hover/btn:hidden" />
+                            <Camera size={18} className="text-primary hidden group-hover/btn:block" />
+                            <span className="text-[9px] text-muted-foreground group-hover/btn:hidden leading-none">Sem foto</span>
+                            <span className="text-[9px] text-primary hidden group-hover/btn:block leading-none">Adicionar</span>
                           </button>
                         )}
                       </div>
