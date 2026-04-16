@@ -7,7 +7,7 @@ import {
   useUploadProductImage,
   useDeleteProductImage,
 } from "@workspace/api-client-react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import {
   Search, Package, Printer, Trash2, Download, ChevronLeft, ChevronRight,
   QrCode, X, CheckSquare, Square, Tag, Pencil, Camera, ImageOff, Loader2,
@@ -122,7 +122,9 @@ export default function InventoryPage() {
     page,
     limit,
   };
-  const { data, isLoading } = useListAllVariations(queryParams);
+  const { data, isLoading, isFetching } = useListAllVariations(queryParams, {
+    query: { placeholderData: keepPreviousData },
+  });
 
   // Suggestions query — runs off the live input (not debounced) for fast feel
   const { data: suggestionsData } = useListAllVariations(
@@ -346,7 +348,10 @@ export default function InventoryPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-foreground">Estoque</h1>
-          <p className="text-muted-foreground text-sm">{data?.total ?? 0} variações</p>
+          <p className="text-muted-foreground text-sm flex items-center gap-1.5">
+            {data?.total ?? 0} variações
+            {isFetching && <Loader2 size={12} className="animate-spin opacity-60" />}
+          </p>
         </div>
         {hasPermission("csvExport") && (
           <Button variant="outline" onClick={() => exportCsv()} data-testid="button-export-csv">
