@@ -1,10 +1,11 @@
 import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { QRCodeSVG as QRCode } from "qrcode.react";
-import { Pencil, Trash2, Check, X, Search, Package, ChevronDown, ChevronUp, ImageOff } from "lucide-react";
+import { Pencil, Trash2, Check, X, Search, Package, ChevronDown, ChevronUp, ImageOff, Printer } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
+import { printLabels, type PrintLabelSize } from "@/lib/print-labels";
 
 async function apiFetch(url: string, opts: RequestInit = {}) {
   const res = await fetch(url, {
@@ -66,11 +67,13 @@ function LabelCard({
   size,
   onEdit,
   onDelete,
+  onPrint,
 }: {
   v: Variation;
   size: LabelSize;
   onEdit: (v: Variation) => void;
   onDelete: (id: number) => void;
+  onPrint: (v: Variation) => void;
 }) {
   const cfg = SIZE_CFG[size];
   const textSm = size === "60x40" ? 9 : 8;
@@ -119,6 +122,13 @@ function LabelCard({
       </div>
 
       <div className="absolute top-1.5 right-1.5 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+        <button
+          onClick={() => onPrint(v)}
+          className="p-1 rounded-md bg-violet-600 text-white hover:bg-violet-500 shadow"
+          title="Imprimir etiqueta"
+        >
+          <Printer size={11} />
+        </button>
         <button
           onClick={() => onEdit(v)}
           className="p-1 rounded-md bg-blue-600 text-white hover:bg-blue-500 shadow"
@@ -276,6 +286,14 @@ export default function InventoryPage() {
     deleteMutation.mutate(id);
   }
 
+  async function handlePrintOne(v: Variation) {
+    await printLabels([v], labelSize as PrintLabelSize);
+  }
+
+  async function handlePrintGroup(variations: Variation[]) {
+    await printLabels(variations, labelSize as PrintLabelSize);
+  }
+
   const groups = useMemo<ProductGroup[]>(() => {
     if (!data) return [];
     const map = new Map<number, ProductGroup>();
@@ -341,7 +359,7 @@ export default function InventoryPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <span className="text-xs text-muted-foreground font-medium">Etiqueta:</span>
           {(["60x40", "50x25"] as LabelSize[]).map(s => (
             <button
@@ -402,48 +420,63 @@ export default function InventoryPage() {
               key={group.productId}
               className="border border-border rounded-2xl overflow-hidden bg-card shadow-sm"
             >
-              <button
-                className="w-full flex items-center gap-3 p-4 hover:bg-muted/30 transition-colors text-left"
-                onClick={() => toggleCollapse(group.productId)}
-              >
-                <div className="flex-shrink-0 w-14 h-14 rounded-xl overflow-hidden bg-muted flex items-center justify-center border border-border">
-                  {group.productImageUrl ? (
-                    <img
-                      src={group.productImageUrl}
-                      alt={group.productName}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <ImageOff size={22} className="text-muted-foreground opacity-30" />
-                  )}
-                </div>
-
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-bold text-foreground">{group.productName}</span>
-                    <code className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded font-mono">
-                      {group.productCode}
-                    </code>
-                    <span className="text-xs text-muted-foreground">{group.productColor}</span>
-                  </div>
-                  <div className="flex items-center gap-3 mt-1">
-                    <span className="text-xs text-muted-foreground">
-                      {group.variations.length} variação{group.variations.length !== 1 ? "ões" : ""}
-                    </span>
-                    <span className="text-xs font-bold text-foreground">{totalQty} un. total</span>
-                    {hasZero && (
-                      <span className="text-xs font-semibold text-rose-500">⚠ Sem estoque</span>
-                    )}
-                    {hasLow && (
-                      <span className="text-xs font-semibold text-amber-500">⚠ Estoque baixo</span>
+              <div className="flex items-center gap-3 p-4">
+                <button
+                  className="flex items-center gap-3 flex-1 text-left hover:opacity-80 transition-opacity min-w-0"
+                  onClick={() => toggleCollapse(group.productId)}
+                >
+                  <div className="flex-shrink-0 w-14 h-14 rounded-xl overflow-hidden bg-muted flex items-center justify-center border border-border">
+                    {group.productImageUrl ? (
+                      <img
+                        src={group.productImageUrl}
+                        alt={group.productName}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <ImageOff size={22} className="text-muted-foreground opacity-30" />
                     )}
                   </div>
-                </div>
 
-                <div className="flex-shrink-0 text-muted-foreground">
-                  {isOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-bold text-foreground">{group.productName}</span>
+                      <code className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded font-mono">
+                        {group.productCode}
+                      </code>
+                      <span className="text-xs text-muted-foreground">{group.productColor}</span>
+                    </div>
+                    <div className="flex items-center gap-3 mt-1">
+                      <span className="text-xs text-muted-foreground">
+                        {group.variations.length} variação{group.variations.length !== 1 ? "ões" : ""}
+                      </span>
+                      <span className="text-xs font-bold text-foreground">{totalQty} un. total</span>
+                      {hasZero && (
+                        <span className="text-xs font-semibold text-rose-500">⚠ Sem estoque</span>
+                      )}
+                      {hasLow && (
+                        <span className="text-xs font-semibold text-amber-500">⚠ Estoque baixo</span>
+                      )}
+                    </div>
+                  </div>
+                </button>
+
+                <div className="flex items-center gap-2 flex-shrink-0">
+                  <button
+                    onClick={e => { e.stopPropagation(); handlePrintGroup(group.variations); }}
+                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-violet-600 hover:bg-violet-500 text-white transition-colors shadow-sm"
+                    title={`Imprimir todas as etiquetas de ${group.productName}`}
+                  >
+                    <Printer size={13} />
+                    <span className="hidden sm:inline">Imprimir</span>
+                  </button>
+                  <button
+                    onClick={() => toggleCollapse(group.productId)}
+                    className="text-muted-foreground hover:text-foreground p-1"
+                  >
+                    {isOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+                  </button>
                 </div>
-              </button>
+              </div>
 
               {isOpen && (
                 <div className="border-t border-border px-4 pb-4 pt-3">
@@ -455,6 +488,7 @@ export default function InventoryPage() {
                         size={labelSize}
                         onEdit={setEditing}
                         onDelete={handleDelete}
+                        onPrint={handlePrintOne}
                       />
                     ))}
                   </div>

@@ -1,9 +1,10 @@
 import { useState, useRef, useEffect } from "react";
-import { Search, Camera, CameraOff, Package, CheckCircle, AlertTriangle, XCircle, ScanLine, User } from "lucide-react";
+import { Search, Camera, CameraOff, Package, CheckCircle, AlertTriangle, XCircle, ScanLine, User, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { useListAllVariations } from "@workspace/api-client-react";
+import { printLabels, type PrintLabelSize } from "@/lib/print-labels";
 
 interface FoundVariation {
   id: number;
@@ -29,6 +30,28 @@ function StockBadge({ qty, status }: { qty: number; status: string }) {
 }
 
 function ResultCard({ result, onBack }: { result: FoundVariation; onBack: () => void }) {
+  const [printSize, setPrintSize] = useState<PrintLabelSize>("60x40");
+  const [printing, setPrinting] = useState(false);
+
+  async function handlePrint() {
+    setPrinting(true);
+    try {
+      await printLabels(
+        [{
+          sku: result.sku,
+          size: result.size,
+          productName: result.productName,
+          productColor: result.productColor,
+          quantity: result.quantity,
+          externalSku: result.externalSku,
+        }],
+        printSize
+      );
+    } finally {
+      setPrinting(false);
+    }
+  }
+
   return (
     <div className="bg-card border border-border rounded-xl overflow-hidden">
       <div className="flex items-center gap-4 p-5 border-b border-border">
@@ -66,6 +89,35 @@ function ResultCard({ result, onBack }: { result: FoundVariation; onBack: () => 
             {result.quantity}
           </p>
           <p className="text-xs text-muted-foreground mt-1">unidades</p>
+        </div>
+
+        {/* Print section */}
+        <div className="border border-border rounded-lg p-3 space-y-2.5">
+          <p className="text-xs font-semibold text-muted-foreground">Imprimir etiqueta QR</p>
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted-foreground">Tamanho:</span>
+            {(["60x40", "50x25"] as PrintLabelSize[]).map(s => (
+              <button
+                key={s}
+                onClick={() => setPrintSize(s)}
+                className={`px-2.5 py-1 rounded-md text-xs font-bold border transition-all ${
+                  printSize === s
+                    ? "bg-violet-600 text-white border-violet-600"
+                    : "text-muted-foreground border-border hover:border-violet-500/60"
+                }`}
+              >
+                {s === "60x40" ? "60 × 40 mm" : "50 × 25 mm"}
+              </button>
+            ))}
+          </div>
+          <Button
+            onClick={handlePrint}
+            disabled={printing}
+            className="w-full bg-violet-600 hover:bg-violet-500 text-white"
+          >
+            <Printer size={15} className="mr-2" />
+            {printing ? "Abrindo..." : "Imprimir etiqueta"}
+          </Button>
         </div>
 
         <Button variant="outline" className="w-full" onClick={onBack}>
