@@ -66,21 +66,20 @@ export default function CameraScanPage() {
         verbose: false,
       });
       html5QrcodeRef.current = scanner;
-      await scanner.start(
-        {
-          facingMode: "environment",
-          advanced: [{ focusMode: "continuous" }],
-        } as MediaTrackConstraints,
-        {
-          fps: 25,
-          qrbox: { width: 280, height: 130 },
-          aspectRatio: 1.5,
-        },
-        async (decodedText: string) => {
-          await lookupCode(decodedText);
-        },
-        () => {}
-      );
+
+      const scanConfig = { fps: 25, qrbox: { width: 280, height: 130 }, aspectRatio: 1.5 };
+      const onSuccess = async (decodedText: string) => { await lookupCode(decodedText); };
+      const onError = () => {};
+
+      // Try with continuous autofocus (Android Chrome). Falls back on iOS/unsupported browsers.
+      try {
+        await scanner.start(
+          { facingMode: "environment", advanced: [{ focusMode: "continuous" }] } as MediaTrackConstraints,
+          scanConfig, onSuccess, onError
+        );
+      } catch {
+        await scanner.start({ facingMode: "environment" }, scanConfig, onSuccess, onError);
+      }
     } catch {
       toast({ title: "Erro ao abrir câmera", description: "Verifique as permissões da câmera.", variant: "destructive" });
       setScanning(false);
