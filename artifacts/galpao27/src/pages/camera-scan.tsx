@@ -62,14 +62,20 @@ export default function CameraScanPage() {
           Html5QrcodeSupportedFormats.CODE_39,
           Html5QrcodeSupportedFormats.UPC_A,
           Html5QrcodeSupportedFormats.UPC_E,
-          Html5QrcodeSupportedFormats.ITF,
         ],
         verbose: false,
       });
       html5QrcodeRef.current = scanner;
       await scanner.start(
-        { facingMode: "environment" },
-        { fps: 15, qrbox: { width: 300, height: 110 } },
+        {
+          facingMode: "environment",
+          advanced: [{ focusMode: "continuous" }],
+        } as MediaTrackConstraints,
+        {
+          fps: 25,
+          qrbox: { width: 280, height: 130 },
+          aspectRatio: 1.5,
+        },
         async (decodedText: string) => {
           await lookupCode(decodedText);
         },
