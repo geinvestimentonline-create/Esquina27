@@ -57,6 +57,15 @@ export default function CameraScanPage() {
     setOcrMatches([]);
     setOcrText("");
     flushSync(() => setScanning(true));
+
+    // Verify element is in the DOM and visible before initializing
+    const container = document.getElementById("qr-reader");
+    if (!container) {
+      toast({ title: "Erro interno", description: "Container da câmera não encontrado.", variant: "destructive" });
+      setScanning(false);
+      return;
+    }
+
     try {
       const { Html5Qrcode, Html5QrcodeSupportedFormats } = await import("html5-qrcode");
       const scanner = new Html5Qrcode("qr-reader", {
@@ -258,11 +267,16 @@ export default function CameraScanPage() {
       {/* Step 2 — Camera + OCR */}
       <Card className="border-card-border">
         <CardContent className="p-4 flex flex-col items-center gap-3">
-          {/* Camera preview */}
+          {/* Camera preview — always mounted, shown/hidden via inline style */}
           <div
             id="qr-reader"
-            className={`w-full rounded-xl overflow-hidden bg-muted ${scanning ? "block" : "hidden"}`}
-            style={{ maxHeight: 300 }}
+            className="w-full rounded-xl bg-muted"
+            style={{
+              display: scanning ? "block" : "none",
+              minHeight: scanning ? 220 : 0,
+              maxHeight: 340,
+              overflow: "hidden",
+            }}
           />
 
           {/* Primary scan button */}
