@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useEffect } from "react";
+import { useState, useRef, useCallback, useEffect, useMemo } from "react";
 import {
   useListAllVariations,
   useDeleteVariation,
@@ -6,7 +6,6 @@ import {
   useUpdateVariation,
   useUploadProductImage,
   useDeleteProductImage,
-  getListAllVariationsQueryKey,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -64,12 +63,15 @@ async function resizeImageToBase64(file: File, maxPx = 800): Promise<{ imageData
 }
 
 export default function InventoryPage() {
-  const [search, setSearch] = useState("");
+  const [searchInput, setSearchInput] = useState("");   // what user is typing
+  const [search, setSearch] = useState("");              // debounced, sent to API
+  const [showSuggestions, setShowSuggestions] = useState(false);
   const [status, setStatus] = useState("all");
   const [noPhoto, setNoPhoto] = useState(false);
   const [noExternalSku, setNoExternalSku] = useState(false);
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(25);
+  const searchWrapperRef = useRef<HTMLDivElement>(null);
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [printItem, setPrintItem] = useState<{ sku: string; productName: string; size: string } | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
@@ -95,6 +97,23 @@ export default function InventoryPage() {
   const queryClient = useQueryClient();
   const [, navigate] = useLocation();
 
+  // Debounce searchInput → search (350ms)
+  useEffect(() => {
+    const t = setTimeout(() => { setSearch(searchInput); setPage(1); }, 350);
+    return () => clearTimeout(t);
+  }, [searchInput]);
+
+  // Close suggestions when clicking outside
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (searchWrapperRef.current && !searchWrapperRef.current.contains(e.target as Node)) {
+        setShowSuggestions(false);
+      }
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, []);
+
   const queryParams = {
     search: search || undefined,
     status: status !== "all" ? status : undefined,
@@ -105,9 +124,43 @@ export default function InventoryPage() {
   };
   const { data, isLoading } = useListAllVariations(queryParams);
 
-  // Reset to page 1 when filters change or when current page exceeds total
+  // Suggestions query — runs off the live input (not debounced) for fast feel
+  const { data: suggestionsData } = useListAllVariations(
+    { search: searchInput || undefined, limit: 10, page: 1 },
+    { query: { enabled: searchInput.trim().length >= 2 } }
+  );
+
+  // Deduplicated suggestions: products by name + code, then individual SKUs
+  const suggestions = useMemo(() => {
+    if (!suggestionsData?.items || searchInput.trim().length < 2) return [];
+    const lower = searchInput.trim().toLowerCase();
+    const seenProducts = new Set<string>();
+    const seenSkus = new Set<string>();
+    const result: { type: "product" | "sku"; label: string; sub: string; value: string }[] = [];
+
+    for (const item of suggestionsData.items) {
+      // Product name suggestion
+      const pKey = `${item.productCode}-${item.productColor}`;
+      if (!seenProducts.has(pKey) && (
+        item.productName.toLowerCase().includes(lower) ||
+        item.productCode.toLowerCase().includes(lower) ||
+        item.productColor.toLowerCase().includes(lower)
+      )) {
+        seenProducts.add(pKey);
+        result.push({ type: "product", label: item.productName, sub: `${item.productCode} · ${item.productColor}`, value: item.productCode });
+      }
+      // SKU suggestion
+      if (!seenSkus.has(item.sku) && (item.sku.toLowerCase().includes(lower) || (item.externalSku?.toLowerCase().includes(lower) ?? false))) {
+        seenSkus.add(item.sku);
+        result.push({ type: "sku", label: item.sku, sub: `${item.productName} · ${item.size}`, value: item.sku });
+      }
+    }
+    return result.slice(0, 7);
+  }, [suggestionsData, searchInput]);
+
+  // Reset to page 1 when current page exceeds total after data changes
   useEffect(() => {
-    if (data && page > Math.ceil(data.total / limit)) {
+    if (data && page > Math.max(1, Math.ceil(data.total / limit))) {
       setPage(1);
     }
   }, [data, page, limit]);
@@ -308,23 +361,58 @@ export default function InventoryPage() {
         <CardContent className="p-4 space-y-3">
           {/* Row 1: search + status + limit + select-all */}
           <div className="flex flex-wrap gap-3 items-center">
-            <div className="relative flex-1 min-w-48">
-              <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+            <div ref={searchWrapperRef} className="relative flex-1 min-w-48">
+              <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none z-10" />
               <Input
                 type="text"
-                placeholder="Buscar produto, SKU, código, tamanho..."
-                value={search}
-                onChange={e => { setSearch(e.target.value); setPage(1); }}
+                placeholder="Buscar por nome, SKU, código, cor..."
+                value={searchInput}
+                onChange={e => { setSearchInput(e.target.value); setShowSuggestions(true); }}
+                onFocus={() => searchInput.trim().length >= 2 && setShowSuggestions(true)}
+                onKeyDown={e => { if (e.key === "Escape") { setShowSuggestions(false); } }}
                 className="pl-9 pr-9"
                 data-testid="input-search"
+                autoComplete="off"
               />
-              {search && (
+              {searchInput && (
                 <button
-                  onClick={() => { setSearch(""); setPage(1); }}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+                  onClick={() => { setSearchInput(""); setSearch(""); setShowSuggestions(false); setPage(1); }}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors z-10"
                 >
                   <X size={15} />
                 </button>
+              )}
+
+              {/* Suggestions dropdown */}
+              {showSuggestions && suggestions.length > 0 && (
+                <div className="absolute left-0 right-0 top-full mt-1 z-50 bg-card border border-border rounded-xl shadow-xl overflow-hidden">
+                  {suggestions.map((s, i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      onMouseDown={e => {
+                        e.preventDefault();
+                        setSearchInput(s.value);
+                        setSearch(s.value);
+                        setShowSuggestions(false);
+                        setPage(1);
+                      }}
+                      className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-muted/60 transition-colors text-left"
+                    >
+                      <span className={`flex-shrink-0 w-6 h-6 rounded-md flex items-center justify-center text-xs font-bold ${
+                        s.type === "product"
+                          ? "bg-indigo-500/20 text-indigo-300"
+                          : "bg-emerald-500/20 text-emerald-300"
+                      }`}>
+                        {s.type === "product" ? <Package size={12} /> : <QrCode size={12} />}
+                      </span>
+                      <span className="flex-1 min-w-0">
+                        <span className="block text-sm font-medium text-foreground truncate">{s.label}</span>
+                        <span className="block text-xs text-muted-foreground truncate">{s.sub}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
               )}
             </div>
             <Select value={status} onValueChange={v => { setStatus(v); setPage(1); }}>
