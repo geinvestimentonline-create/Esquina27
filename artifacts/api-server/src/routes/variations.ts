@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { db, productsTable, productVariationsTable } from "@workspace/db";
-import { eq, or, like, desc, asc, count, sql } from "drizzle-orm";
+import { eq, or, like, ilike, desc, asc, count, sql, and, isNull, isNotNull } from "drizzle-orm";
 import { requireAuth } from "../middlewares/auth";
 import {
   ListAllVariationsQueryParams,
@@ -35,55 +35,68 @@ async function formatVariation(v: typeof productVariationsTable.$inferSelect, pr
 router.get("/variations", requireAuth, async (req, res): Promise<void> => {
   const query = ListAllVariationsQueryParams.safeParse(req.query);
   const page = query.success ? (query.data.page ?? 1) : 1;
-  const limit = query.success ? (query.data.limit ?? 25) : 25;
+  const limit = query.success ? Math.max(1, query.data.limit ?? 25) : 25;
   const search = query.success ? (query.data.search ?? "") : "";
-  const status = query.success ? (query.data.status ?? "") : "";
+  const statusFilter = query.success ? (query.data.status ?? "") : "";
   const noPhoto = query.success ? (query.data.noPhoto ?? false) : false;
   const noExternalSku = query.success ? (query.data.noExternalSku ?? false) : false;
-  const offset = (page - 1) * limit;
+  const offset = (Math.max(1, page) - 1) * limit;
 
-  const allVariations = await db
-    .select({
-      variation: productVariationsTable,
-      product: productsTable,
-    })
-    .from(productVariationsTable)
-    .leftJoin(productsTable, eq(productVariationsTable.productId, productsTable.id))
-    .orderBy(desc(productVariationsTable.createdAt));
-
-  let filtered = allVariations.filter(r => r.product !== null) as { variation: typeof productVariationsTable.$inferSelect, product: typeof productsTable.$inferSelect }[];
+  // Build WHERE conditions
+  const conditions: ReturnType<typeof eq>[] = [];
 
   if (search) {
-    const lower = search.toLowerCase();
-    filtered = filtered.filter(r =>
-      r.product.code.toLowerCase().includes(lower) ||
-      r.product.name.toLowerCase().includes(lower) ||
-      r.product.color.toLowerCase().includes(lower) ||
-      r.variation.sku.toLowerCase().includes(lower) ||
-      r.variation.size.toLowerCase().includes(lower) ||
-      (r.variation.externalSku?.toLowerCase().includes(lower) ?? false)
+    const pat = `%${search}%`;
+    conditions.push(
+      or(
+        ilike(productsTable.code, pat),
+        ilike(productsTable.name, pat),
+        ilike(productsTable.color, pat),
+        ilike(productVariationsTable.sku, pat),
+        ilike(productVariationsTable.size, pat),
+        ilike(productVariationsTable.externalSku, pat),
+      ) as ReturnType<typeof eq>
     );
   }
 
-  if (status) {
-    filtered = filtered.filter(r => {
-      const s = getStatus(r.variation.quantity, r.product.lowStockThreshold);
-      return s === status;
-    });
+  if (statusFilter === "zero") {
+    conditions.push(sql`${productVariationsTable.quantity} = 0` as unknown as ReturnType<typeof eq>);
+  } else if (statusFilter === "low") {
+    conditions.push(sql`${productVariationsTable.quantity} > 0 AND ${productVariationsTable.quantity} < ${productsTable.lowStockThreshold}` as unknown as ReturnType<typeof eq>);
+  } else if (statusFilter === "healthy") {
+    conditions.push(sql`${productVariationsTable.quantity} >= ${productsTable.lowStockThreshold}` as unknown as ReturnType<typeof eq>);
   }
 
   if (noPhoto) {
-    filtered = filtered.filter(r => !r.product.imageUrl);
+    conditions.push(isNull(productsTable.imageUrl) as unknown as ReturnType<typeof eq>);
   }
 
   if (noExternalSku) {
-    filtered = filtered.filter(r => !r.variation.externalSku);
+    conditions.push(isNull(productVariationsTable.externalSku) as unknown as ReturnType<typeof eq>);
   }
 
-  const total = filtered.length;
-  const paginated = filtered.slice(offset, offset + limit);
+  const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
-  const items = await Promise.all(paginated.map(r => formatVariation(r.variation, r.product)));
+  // Count total matching
+  const [countRow] = await db
+    .select({ total: count() })
+    .from(productVariationsTable)
+    .innerJoin(productsTable, eq(productVariationsTable.productId, productsTable.id))
+    .where(whereClause);
+
+  const total = countRow?.total ?? 0;
+
+  // Fetch paginated rows
+  const rows = await db
+    .select({ variation: productVariationsTable, product: productsTable })
+    .from(productVariationsTable)
+    .innerJoin(productsTable, eq(productVariationsTable.productId, productsTable.id))
+    .where(whereClause)
+    .orderBy(desc(productVariationsTable.createdAt))
+    .limit(limit)
+    .offset(offset);
+
+  const items = await Promise.all(rows.map(r => formatVariation(r.variation, r.product)));
   res.json({ items, total, page, limit });
 });
 
@@ -94,14 +107,41 @@ router.get("/variations/scan", requireAuth, async (req, res): Promise<void> => {
     return;
   }
 
-  const code = query.data.code;
-  const [found] = await db
+  const code = query.data.code.trim();
+
+  // Priority 1: exact SKU match
+  // Priority 2: exact external SKU (barcode) match
+  // Priority 3: first variation whose product code matches (case-insensitive)
+  let found = await db
     .select({ variation: productVariationsTable, product: productsTable })
     .from(productVariationsTable)
-    .leftJoin(productsTable, eq(productVariationsTable.productId, productsTable.id))
-    .where(or(eq(productVariationsTable.sku, code), eq(productVariationsTable.externalSku, code)));
+    .innerJoin(productsTable, eq(productVariationsTable.productId, productsTable.id))
+    .where(eq(productVariationsTable.sku, code))
+    .limit(1)
+    .then(rows => rows[0] ?? null);
 
-  if (!found?.product) {
+  if (!found) {
+    found = await db
+      .select({ variation: productVariationsTable, product: productsTable })
+      .from(productVariationsTable)
+      .innerJoin(productsTable, eq(productVariationsTable.productId, productsTable.id))
+      .where(eq(productVariationsTable.externalSku, code))
+      .limit(1)
+      .then(rows => rows[0] ?? null);
+  }
+
+  if (!found) {
+    found = await db
+      .select({ variation: productVariationsTable, product: productsTable })
+      .from(productVariationsTable)
+      .innerJoin(productsTable, eq(productVariationsTable.productId, productsTable.id))
+      .where(ilike(productsTable.code, code))
+      .orderBy(desc(productVariationsTable.createdAt))
+      .limit(1)
+      .then(rows => rows[0] ?? null);
+  }
+
+  if (!found) {
     res.status(404).json({ error: "Not found" });
     return;
   }
