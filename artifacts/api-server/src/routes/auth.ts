@@ -41,6 +41,20 @@ router.post("/auth/login", async (req, res): Promise<void> => {
   res.json({ user: userResponse });
 });
 
+// DEV ONLY — auto-login as master and redirect to any page
+if (process.env.NODE_ENV === "development") {
+  router.get("/auth/dev-login", async (req, res): Promise<void> => {
+    const redirect = typeof req.query.to === "string" ? req.query.to : "/";
+    const [user] = await db.select().from(usersTable).where(eq(usersTable.username, "master"));
+    if (!user) { res.status(404).json({ error: "master user not found" }); return; }
+    req.session!.userId = user.id;
+    req.session!.role = user.role;
+    req.session!.save(() => {
+      res.redirect(redirect);
+    });
+  });
+}
+
 router.post("/auth/logout", (req, res): void => {
   req.session?.destroy(() => {});
   res.json({ ok: true });
