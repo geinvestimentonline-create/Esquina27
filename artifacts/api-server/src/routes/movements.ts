@@ -3,6 +3,7 @@ import { db, productsTable, productVariationsTable, stockMovementsTable, activit
 import { eq, desc, count, sql } from "drizzle-orm";
 import { requireAuth } from "../middlewares/auth";
 import { CreateMovementBody, ListMovementsQueryParams } from "@workspace/api-zod";
+import { invalidateVariationsCache } from "./variations";
 
 const router = Router();
 
@@ -76,6 +77,7 @@ router.post("/movements", requireAuth, async (req, res): Promise<void> => {
 
   // Update stock
   await db.update(productVariationsTable).set({ quantity: newQty }).where(eq(productVariationsTable.id, variationId));
+  invalidateVariationsCache();
 
   // Record movement
   const [movement] = await db.insert(stockMovementsTable).values({ variationId, userId, type, quantity, note: note || null }).returning();

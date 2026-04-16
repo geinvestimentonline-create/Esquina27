@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { db, productsTable, productVariationsTable } from "@workspace/db";
-import { eq, or, like, ilike, desc, asc, count, sql, and, isNull, isNotNull } from "drizzle-orm";
+import { eq, or, ilike, desc, count, sql, and, isNull } from "drizzle-orm";
 import { requireAuth } from "../middlewares/auth";
 import {
   ListAllVariationsQueryParams,
@@ -11,9 +11,58 @@ import {
   ScanVariationQueryParams,
 } from "@workspace/api-zod";
 import { getStatus } from "./products";
+import { logger } from "../lib/logger";
 
 const router = Router();
 
+// ---------------------------------------------------------------------------
+// In-memory response cache for GET /variations (no filters)
+// This eliminates the 2-second cold-start DB round-trip on every page load.
+// ---------------------------------------------------------------------------
+type FormattedVariation = Awaited<ReturnType<typeof formatVariation>>;
+
+interface VariationsCache {
+  all: FormattedVariation[];
+  ts: number;
+}
+
+let variationsCache: VariationsCache | null = null;
+const CACHE_TTL_MS = 90_000; // rebuild from DB every 90 seconds
+
+export async function populateVariationsCache(): Promise<void> {
+  try {
+    const rows = await db
+      .select({ variation: productVariationsTable, product: productsTable })
+      .from(productVariationsTable)
+      .innerJoin(productsTable, eq(productVariationsTable.productId, productsTable.id))
+      .orderBy(desc(productVariationsTable.createdAt));
+
+    const items = await Promise.all(rows.map(r => formatVariation(r.variation, r.product)));
+    variationsCache = { all: items, ts: Date.now() };
+    logger.info({ count: items.length }, "Variations cache populated");
+  } catch (err) {
+    logger.warn({ err }, "Failed to populate variations cache — will fallback to DB on next request");
+  }
+}
+
+export function invalidateVariationsCache() {
+  variationsCache = null;
+}
+
+// Background auto-refresh: keep cache alive without blocking requests
+function startCacheAutoRefresh() {
+  setInterval(() => {
+    if (variationsCache && Date.now() - variationsCache.ts > CACHE_TTL_MS) {
+      populateVariationsCache().catch(() => {});
+    }
+  }, 30_000);
+}
+
+startCacheAutoRefresh();
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
 async function formatVariation(v: typeof productVariationsTable.$inferSelect, product: typeof productsTable.$inferSelect) {
   return {
     id: v.id,
@@ -32,6 +81,20 @@ async function formatVariation(v: typeof productVariationsTable.$inferSelect, pr
   };
 }
 
+function matchesSearch(v: FormattedVariation, q: string) {
+  return (
+    v.sku.toLowerCase().includes(q) ||
+    v.productName.toLowerCase().includes(q) ||
+    v.productCode.toLowerCase().includes(q) ||
+    v.productColor.toLowerCase().includes(q) ||
+    v.size.toLowerCase().includes(q) ||
+    (v.externalSku ?? "").toLowerCase().includes(q)
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Routes
+// ---------------------------------------------------------------------------
 router.get("/variations", requireAuth, async (req, res, next): Promise<void> => {
   try {
     const query = ListAllVariationsQueryParams.safeParse(req.query);
@@ -43,7 +106,21 @@ router.get("/variations", requireAuth, async (req, res, next): Promise<void> => 
     const noExternalSku = query.success ? (query.data.noExternalSku ?? false) : false;
     const offset = (Math.max(1, page) - 1) * limit;
 
-    // Build WHERE conditions
+    const hasFilters = !!(search || statusFilter || noPhoto || noExternalSku);
+
+    // -----------------------------------------------------------------------
+    // FAST PATH: serve from in-memory cache when no filters active
+    // -----------------------------------------------------------------------
+    if (!hasFilters && variationsCache && Date.now() - variationsCache.ts < CACHE_TTL_MS) {
+      const all = variationsCache.all;
+      const items = limit >= all.length ? all : all.slice(offset, offset + limit);
+      res.json({ items, total: all.length, page, limit, cached: true });
+      return;
+    }
+
+    // -----------------------------------------------------------------------
+    // SLOW PATH: query database (also used to refresh cache)
+    // -----------------------------------------------------------------------
     const conditions: ReturnType<typeof eq>[] = [];
 
     if (search) {
@@ -78,7 +155,6 @@ router.get("/variations", requireAuth, async (req, res, next): Promise<void> => 
 
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
-    // Count total matching
     const [countRow] = await db
       .select({ total: count() })
       .from(productVariationsTable)
@@ -87,7 +163,6 @@ router.get("/variations", requireAuth, async (req, res, next): Promise<void> => 
 
     const total = countRow?.total ?? 0;
 
-    // Fetch paginated rows
     const rows = await db
       .select({ variation: productVariationsTable, product: productsTable })
       .from(productVariationsTable)
@@ -98,6 +173,12 @@ router.get("/variations", requireAuth, async (req, res, next): Promise<void> => 
       .offset(offset);
 
     const items = await Promise.all(rows.map(r => formatVariation(r.variation, r.product)));
+
+    // If no filters, update the cache with the full dataset
+    if (!hasFilters && limit >= 1000) {
+      populateVariationsCache().catch(() => {});
+    }
+
     res.json({ items, total, page, limit });
   } catch (err) {
     next(err);
@@ -113,9 +194,6 @@ router.get("/variations/scan", requireAuth, async (req, res): Promise<void> => {
 
   const code = query.data.code.trim();
 
-  // Priority 1: exact SKU match
-  // Priority 2: exact external SKU (barcode) match
-  // Priority 3: first variation whose product code matches (case-insensitive)
   let found = await db
     .select({ variation: productVariationsTable, product: productsTable })
     .from(productVariationsTable)
@@ -200,6 +278,8 @@ router.patch("/variations/:id", requireAuth, async (req, res): Promise<void> => 
     return;
   }
 
+  invalidateVariationsCache();
+
   const [product] = await db.select().from(productsTable).where(eq(productsTable.id, variation.productId));
   res.json(await formatVariation(variation, product!));
 });
@@ -213,6 +293,7 @@ router.delete("/variations/:id", requireAuth, async (req, res): Promise<void> =>
   }
 
   await db.delete(productVariationsTable).where(eq(productVariationsTable.id, params.data.id));
+  invalidateVariationsCache();
   res.sendStatus(204);
 });
 

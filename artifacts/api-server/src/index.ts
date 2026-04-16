@@ -1,6 +1,7 @@
 import app from "./app";
 import { logger } from "./lib/logger";
 import { db, pool, usersTable, userPermissionsTable } from "@workspace/db";
+import { populateVariationsCache } from "./routes/variations";
 import bcrypt from "bcryptjs";
 
 const rawPort = process.env["PORT"];
@@ -81,6 +82,7 @@ function startDbKeepalive() {
 async function start() {
   await ensureDefaultUsers();
   await warmupDb();
+  await populateVariationsCache();
   startDbKeepalive();
 
   app.listen(port, (err) => {

@@ -2,6 +2,7 @@ import { Router } from "express";
 import { db, productsTable, productVariationsTable } from "@workspace/db";
 import { eq, sql, like, and, or, desc, asc, count } from "drizzle-orm";
 import { requireAuth } from "../middlewares/auth";
+import { invalidateVariationsCache } from "./variations";
 import {
   CreateProductBody,
   UpdateProductBody,
@@ -263,6 +264,8 @@ router.post("/products/:id/variations", requireAuth, async (req, res): Promise<v
       .values({ productId, size, sku, quantity, externalSku: externalSku || null })
       .returning();
   }
+
+  invalidateVariationsCache();
 
   res.status(201).json({
     id: variation!.id,
