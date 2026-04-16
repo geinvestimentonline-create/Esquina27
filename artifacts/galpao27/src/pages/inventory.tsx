@@ -1,343 +1,479 @@
 import { useState, useMemo } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { QRCodeSVG as QRCode } from "qrcode.react";
-import { Search, QrCode, Trash2, Loader2, RefreshCw, Pencil, Check, X } from "lucide-react";
+import { Pencil, Trash2, Check, X, Search, Package, ChevronDown, ChevronUp, ImageOff } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
+
+async function apiFetch(url: string, opts: RequestInit = {}) {
+  const res = await fetch(url, {
+    ...opts,
+    headers: { "Content-Type": "application/json", ...opts.headers },
+    credentials: "include",
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error ?? "Erro na requisição");
+  }
+  return res.json();
+}
 
 interface Variation {
   id: number;
   productId: number;
-  productName: string;
-  productCode: string;
-  productColor: string;
-  productImageUrl: string | null;
   size: string;
   sku: string;
   externalSku: string | null;
   quantity: number;
-  status: string;
+  status: "healthy" | "low" | "zero";
+  productCode: string;
+  productName: string;
+  productColor: string;
+  productImageUrl: string | null;
 }
 
-const VARIATIONS_KEY = ["inventory-variations"] as const;
-
-async function loadVariations(): Promise<Variation[]> {
-  const res = await fetch("/api/variations?page=1&limit=5000", { credentials: "include" });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const data = await res.json();
-  return data.items ?? [];
+interface ProductGroup {
+  productId: number;
+  productCode: string;
+  productName: string;
+  productColor: string;
+  productImageUrl: string | null;
+  variations: Variation[];
 }
 
-async function apiFetch(url: string, options: RequestInit = {}) {
-  const res = await fetch(url, {
-    ...options,
-    headers: { "Content-Type": "application/json", ...options.headers },
-    credentials: "include",
-  });
-  if (!res.ok) {
-    const d = await res.json().catch(() => ({}));
-    throw new Error(d.error ?? "Erro");
+type LabelSize = "60x40" | "50x25";
+
+const SIZE_CFG: Record<LabelSize, { w: number; h: number; qr: number; label: string }> = {
+  "60x40": { w: 238, h: 158, qr: 90, label: "60 × 40 mm" },
+  "50x25": { w: 198, h: 98, qr: 58, label: "50 × 25 mm" },
+};
+
+function StatusPill({ status }: { status: Variation["status"] }) {
+  const cls = {
+    healthy: "bg-emerald-600 text-white",
+    low: "bg-amber-500 text-white",
+    zero: "bg-rose-600 text-white",
+  }[status];
+  const lbl = { healthy: "OK", low: "Baixo", zero: "Zerado" }[status];
+  return (
+    <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${cls}`}>{lbl}</span>
+  );
+}
+
+function LabelCard({
+  v,
+  size,
+  onEdit,
+  onDelete,
+}: {
+  v: Variation;
+  size: LabelSize;
+  onEdit: (v: Variation) => void;
+  onDelete: (id: number) => void;
+}) {
+  const cfg = SIZE_CFG[size];
+  const textSm = size === "60x40" ? 9 : 8;
+  const textMd = size === "60x40" ? 11 : 9;
+
+  return (
+    <div
+      className="relative group bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl shadow-sm hover:shadow-md transition-shadow flex-shrink-0"
+      style={{ width: cfg.w, minHeight: cfg.h }}
+    >
+      <div className="flex items-center gap-2 p-2" style={{ minHeight: cfg.h }}>
+        <div className="flex-shrink-0 bg-white p-1 rounded-lg border border-zinc-100">
+          <QRCode value={v.sku} size={cfg.qr} />
+        </div>
+
+        <div className="flex flex-col gap-0.5 overflow-hidden flex-1">
+          <span
+            className="font-mono font-bold text-foreground leading-tight break-all"
+            style={{ fontSize: textSm }}
+          >
+            {v.sku}
+          </span>
+          {size === "60x40" && (
+            <span className="text-muted-foreground truncate" style={{ fontSize: 8 }}>
+              {v.productName}
+            </span>
+          )}
+          <div className="flex items-center gap-1 flex-wrap mt-0.5">
+            <span
+              className="bg-zinc-100 dark:bg-zinc-800 text-foreground rounded px-1 font-semibold"
+              style={{ fontSize: textSm }}
+            >
+              Tam {v.size}
+            </span>
+            <StatusPill status={v.status} />
+          </div>
+          <span className="font-bold text-foreground mt-0.5" style={{ fontSize: textMd }}>
+            {v.quantity} un.
+          </span>
+          {v.externalSku && (
+            <span className="text-muted-foreground truncate" style={{ fontSize: 7 }}>
+              Ext: {v.externalSku}
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div className="absolute top-1.5 right-1.5 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+        <button
+          onClick={() => onEdit(v)}
+          className="p-1 rounded-md bg-blue-600 text-white hover:bg-blue-500 shadow"
+          title="Editar"
+        >
+          <Pencil size={11} />
+        </button>
+        <button
+          onClick={() => onDelete(v.id)}
+          className="p-1 rounded-md bg-rose-600 text-white hover:bg-rose-500 shadow"
+          title="Excluir"
+        >
+          <Trash2 size={11} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function EditModal({
+  v,
+  onClose,
+  onSave,
+}: {
+  v: Variation;
+  onClose: () => void;
+  onSave: (id: number, quantity: number, externalSku: string | null) => void;
+}) {
+  const [qty, setQty] = useState(String(v.quantity));
+  const [extSku, setExtSku] = useState(v.externalSku ?? "");
+
+  function handleSave() {
+    const q = parseInt(qty, 10);
+    if (isNaN(q) || q < 0) return;
+    onSave(v.id, q, extSku.trim() || null);
   }
-  return res.json().catch(() => null);
-}
 
-function StatusBadge({ status }: { status: string }) {
-  if (status === "zero") return <Badge variant="destructive" className="text-xs">Sem estoque</Badge>;
-  if (status === "low") return <Badge className="text-xs bg-amber-600 hover:bg-amber-600 text-white">Estoque baixo</Badge>;
-  return <Badge className="text-xs bg-emerald-700 hover:bg-emerald-700 text-white">OK</Badge>;
-}
+  return (
+    <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+      <div className="bg-card border border-border rounded-2xl p-6 w-full max-w-sm space-y-4 shadow-2xl">
+        <div className="flex items-center justify-between">
+          <h2 className="font-bold text-lg text-foreground">Editar variação</h2>
+          <button onClick={onClose} className="text-muted-foreground hover:text-foreground">
+            <X size={20} />
+          </button>
+        </div>
 
-function printQR(sku: string, name: string, size: string) {
-  const w = window.open("", "_blank", "width=400,height=400");
-  if (!w) return;
-  w.document.write(`
-    <!DOCTYPE html><html><head>
-    <title>Etiqueta ${sku}</title>
-    <style>
-      body { font-family: sans-serif; text-align: center; padding: 20px; }
-      svg { width: 180px; height: 180px; }
-      p { margin: 4px 0; font-size: 13px; }
-      .sku { font-weight: bold; font-size: 14px; font-family: monospace; }
-    </style></head><body>
-    <div id="qr"></div>
-    <p class="sku">${sku}</p>
-    <p>${name}</p>
-    <p>Tamanho: ${size}</p>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-    <script>
-      new QRCode(document.getElementById("qr"), { text: "${sku}", width: 180, height: 180, colorDark: "#000", colorLight: "#fff" });
-      setTimeout(() => window.print(), 800);
-    </script>
-    </body></html>
-  `);
-  w.document.close();
+        <div className="flex justify-center bg-white rounded-xl p-4 border border-border">
+          <QRCode value={v.sku} size={150} />
+        </div>
+
+        <div className="text-center space-y-0.5">
+          <p className="font-mono text-sm font-bold text-foreground">{v.sku}</p>
+          <p className="text-xs text-muted-foreground">
+            {v.productName} · {v.productColor} · Tam {v.size}
+          </p>
+        </div>
+
+        <div className="space-y-3">
+          <div>
+            <label className="text-xs text-muted-foreground mb-1 block font-medium">
+              Quantidade em estoque
+            </label>
+            <Input
+              type="number"
+              min="0"
+              value={qty}
+              onChange={e => setQty(e.target.value)}
+              className="text-center text-xl font-bold"
+            />
+          </div>
+          <div>
+            <label className="text-xs text-muted-foreground mb-1 block font-medium">
+              SKU Externo (opcional)
+            </label>
+            <Input
+              value={extSku}
+              onChange={e => setExtSku(e.target.value)}
+              placeholder="Código do marketplace..."
+            />
+          </div>
+        </div>
+
+        <div className="flex gap-2 pt-1">
+          <Button variant="outline" className="flex-1" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button className="flex-1" onClick={handleSave}>
+            <Check size={16} className="mr-1" /> Salvar
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export default function InventoryPage() {
   const { toast } = useToast();
   const qc = useQueryClient();
-  const [search, setSearch] = useState("");
-  const [deleteId, setDeleteId] = useState<number | null>(null);
-  const [deleting, setDeleting] = useState(false);
-  const [editId, setEditId] = useState<number | null>(null);
-  const [editQty, setEditQty] = useState("");
-  const [saving, setSaving] = useState(false);
 
-  const { data: items = [], isLoading, isError, error, refetch } = useQuery<Variation[]>({
-    queryKey: VARIATIONS_KEY,
-    queryFn: loadVariations,
-    staleTime: 1000 * 60 * 2,
-    retry: 2,
+  const [search, setSearch] = useState("");
+  const [labelSize, setLabelSize] = useState<LabelSize>("60x40");
+  const [editing, setEditing] = useState<Variation | null>(null);
+  const [collapsed, setCollapsed] = useState<Set<number>>(new Set());
+
+  const { data, isLoading, isError } = useQuery({
+    queryKey: ["inventory-v2"],
+    queryFn: async (): Promise<Variation[]> => {
+      const res = await fetch("/api/variations?page=1&limit=5000", {
+        credentials: "include",
+      });
+      if (!res.ok) throw new Error("Falha ao carregar estoque");
+      const json = await res.json();
+      return json.items ?? [];
+    },
+    staleTime: 1000 * 60,
+    refetchOnWindowFocus: false,
   });
 
-  const filtered = useMemo(() => {
-    if (!search.trim()) return items;
-    const q = search.toLowerCase();
-    return items.filter(v =>
-      v.sku.toLowerCase().includes(q) ||
-      v.productName.toLowerCase().includes(q) ||
-      v.productCode.toLowerCase().includes(q) ||
-      v.productColor.toLowerCase().includes(q) ||
-      v.size.toLowerCase().includes(q) ||
-      (v.externalSku ?? "").toLowerCase().includes(q)
-    );
-  }, [items, search]);
-
-  async function confirmDelete() {
-    if (!deleteId) return;
-    setDeleting(true);
-    try {
-      await apiFetch(`/api/variations/${deleteId}`, { method: "DELETE" });
-      qc.invalidateQueries({ queryKey: VARIATIONS_KEY });
-      toast({ title: "Variação excluída." });
-    } catch {
-      toast({ title: "Erro ao excluir", variant: "destructive" });
-    } finally {
-      setDeleting(false);
-      setDeleteId(null);
-    }
-  }
-
-  function startEdit(v: Variation) {
-    setEditId(v.id);
-    setEditQty(String(v.quantity));
-  }
-
-  async function saveEdit(v: Variation) {
-    const qty = parseInt(editQty);
-    if (isNaN(qty) || qty < 0) { toast({ title: "Quantidade inválida", variant: "destructive" }); return; }
-    setSaving(true);
-    try {
-      await apiFetch(`/api/variations/${v.id}`, {
+  const saveMutation = useMutation({
+    mutationFn: ({ id, quantity, externalSku }: { id: number; quantity: number; externalSku: string | null }) =>
+      apiFetch(`/api/variations/${id}`, {
         method: "PATCH",
-        body: JSON.stringify({ quantity: qty }),
+        body: JSON.stringify({ quantity, externalSku }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["inventory-v2"] });
+      setEditing(null);
+      toast({ title: "Variação atualizada!" });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Erro ao salvar", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async (id: number) => {
+      const res = await fetch(`/api/variations/${id}`, {
+        method: "DELETE",
+        credentials: "include",
       });
-      qc.invalidateQueries({ queryKey: VARIATIONS_KEY });
-      toast({ title: "Quantidade atualizada." });
-      setEditId(null);
-    } catch {
-      toast({ title: "Erro ao salvar", variant: "destructive" });
-    } finally {
-      setSaving(false);
-    }
+      if (!res.ok) throw new Error("Erro ao excluir");
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["inventory-v2"] });
+      toast({ title: "Variação excluída" });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Erro ao excluir", description: err.message, variant: "destructive" });
+    },
+  });
+
+  function handleDelete(id: number) {
+    if (!confirm("Tem certeza que deseja excluir esta variação?")) return;
+    deleteMutation.mutate(id);
   }
+
+  const groups = useMemo<ProductGroup[]>(() => {
+    if (!data) return [];
+    const map = new Map<number, ProductGroup>();
+    for (const v of data) {
+      if (!map.has(v.productId)) {
+        map.set(v.productId, {
+          productId: v.productId,
+          productCode: v.productCode,
+          productName: v.productName,
+          productColor: v.productColor,
+          productImageUrl: v.productImageUrl,
+          variations: [],
+        });
+      }
+      map.get(v.productId)!.variations.push(v);
+    }
+    return Array.from(map.values());
+  }, [data]);
+
+  const filtered = useMemo<ProductGroup[]>(() => {
+    const q = search.toLowerCase().trim();
+    if (!q) return groups;
+    return groups
+      .map(g => ({
+        ...g,
+        variations: g.variations.filter(
+          v =>
+            v.sku.toLowerCase().includes(q) ||
+            v.productName.toLowerCase().includes(q) ||
+            v.productCode.toLowerCase().includes(q) ||
+            v.productColor.toLowerCase().includes(q) ||
+            v.size.toLowerCase().includes(q) ||
+            (v.externalSku ?? "").toLowerCase().includes(q),
+        ),
+      }))
+      .filter(
+        g =>
+          g.variations.length > 0 ||
+          g.productName.toLowerCase().includes(q) ||
+          g.productCode.toLowerCase().includes(q),
+      );
+  }, [groups, search]);
+
+  function toggleCollapse(id: number) {
+    setCollapsed(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  const totalVariations = data?.length ?? 0;
 
   return (
-    <div className="p-4 sm:p-6 space-y-4">
-      {/* Header */}
-      <div className="flex items-center justify-between gap-3 flex-wrap">
+    <div className="p-4 md:p-6 space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-white">Estoque</h1>
-          <p className="text-muted-foreground text-sm mt-0.5">
-            {isLoading ? "Carregando..." : `${filtered.length} de ${items.length} variações`}
+          <h1 className="text-2xl font-bold text-foreground">Painel de Estoque</h1>
+          <p className="text-sm text-muted-foreground">
+            {groups.length} produto{groups.length !== 1 ? "s" : ""} ·{" "}
+            {totalVariations} variação{totalVariations !== 1 ? "ões" : ""}
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isLoading}>
-          <RefreshCw size={14} className={isLoading ? "animate-spin" : ""} />
-          <span className="ml-1.5">Atualizar</span>
-        </Button>
+
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-muted-foreground font-medium">Etiqueta:</span>
+          {(["60x40", "50x25"] as LabelSize[]).map(s => (
+            <button
+              key={s}
+              onClick={() => setLabelSize(s)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-all ${
+                labelSize === s
+                  ? "bg-primary text-primary-foreground border-primary shadow-sm"
+                  : "bg-card text-muted-foreground border-border hover:border-primary/60"
+              }`}
+            >
+              {SIZE_CFG[s].label}
+            </button>
+          ))}
+        </div>
       </div>
 
-      {/* Search */}
       <div className="relative">
-        <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+        <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
         <Input
-          className="pl-9"
-          placeholder="Buscar por nome, SKU, código, cor, tamanho..."
           value={search}
           onChange={e => setSearch(e.target.value)}
+          placeholder="Buscar por produto, SKU, cor, tamanho..."
+          className="pl-9"
         />
       </div>
 
-      {/* Error state */}
-      {isError && (
-        <div className="flex flex-col items-center gap-3 py-10 text-center border border-red-500/30 rounded-xl bg-red-500/5">
-          <p className="text-destructive font-medium">Erro ao carregar estoque</p>
-          <p className="text-sm text-muted-foreground">{error instanceof Error ? error.message : "Erro desconhecido"}</p>
-          <Button size="sm" variant="outline" onClick={() => refetch()}>
-            <RefreshCw size={14} className="mr-1.5" /> Tentar novamente
-          </Button>
-        </div>
-      )}
-
-      {/* Loading state */}
       {isLoading && (
-        <div className="flex items-center justify-center gap-2 py-16 text-muted-foreground">
-          <Loader2 size={20} className="animate-spin" />
-          <span>Carregando estoque...</span>
+        <div className="flex items-center justify-center py-24 text-muted-foreground text-sm">
+          Carregando estoque...
         </div>
       )}
 
-      {/* Table */}
-      {!isLoading && !isError && (
-        <div className="rounded-xl border border-border overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-muted/30 border-b border-border">
-                <tr className="text-muted-foreground text-xs">
-                  <th className="px-3 py-3 text-left w-12">Foto</th>
-                  <th className="px-3 py-3 text-left">Produto</th>
-                  <th className="px-3 py-3 text-left">Código</th>
-                  <th className="px-3 py-3 text-left">SKU</th>
-                  <th className="px-3 py-3 text-left">Cor</th>
-                  <th className="px-3 py-3 text-left">Tam.</th>
-                  <th className="px-3 py-3 text-right">Qtd.</th>
-                  <th className="px-3 py-3 text-left">Status</th>
-                  <th className="px-3 py-3 text-center">Ações</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.length === 0 ? (
-                  <tr>
-                    <td colSpan={9} className="text-center py-12 text-muted-foreground">
-                      {search ? "Nenhuma variação encontrada para esta busca." : "Nenhuma variação cadastrada."}
-                    </td>
-                  </tr>
-                ) : (
-                  filtered.map(v => {
-                    const isEditing = editId === v.id;
-                    return (
-                      <tr key={v.id} className="border-b border-border/50 hover:bg-muted/10 transition-colors">
-                        {/* Photo */}
-                        <td className="px-3 py-2">
-                          {v.productImageUrl ? (
-                            <img src={v.productImageUrl} alt={v.productName}
-                              className="w-9 h-9 rounded object-cover border border-border" />
-                          ) : (
-                            <div className="w-9 h-9 rounded bg-muted/30 border border-border flex items-center justify-center">
-                              <span className="text-muted-foreground/40 text-xs">—</span>
-                            </div>
-                          )}
-                        </td>
-
-                        {/* Name */}
-                        <td className="px-3 py-2 text-white font-medium max-w-[160px] truncate">{v.productName}</td>
-
-                        {/* Code */}
-                        <td className="px-3 py-2 text-muted-foreground font-mono text-xs">{v.productCode}</td>
-
-                        {/* SKU */}
-                        <td className="px-3 py-2 font-mono text-indigo-300 text-xs">{v.sku}</td>
-
-                        {/* Color */}
-                        <td className="px-3 py-2 text-muted-foreground text-xs">{v.productColor}</td>
-
-                        {/* Size */}
-                        <td className="px-3 py-2 text-white text-xs font-medium">{v.size}</td>
-
-                        {/* Quantity */}
-                        <td className="px-3 py-2 text-right">
-                          {isEditing ? (
-                            <div className="flex items-center justify-end gap-1">
-                              <Input
-                                type="number"
-                                min={0}
-                                value={editQty}
-                                onChange={e => setEditQty(e.target.value)}
-                                onKeyDown={e => { if (e.key === "Enter") saveEdit(v); if (e.key === "Escape") setEditId(null); }}
-                                className="w-16 h-6 text-xs text-right py-0"
-                                autoFocus
-                              />
-                              <button onClick={() => saveEdit(v)} disabled={saving} className="text-green-400 hover:text-green-300">
-                                <Check size={13} />
-                              </button>
-                              <button onClick={() => setEditId(null)} className="text-red-400 hover:text-red-300">
-                                <X size={13} />
-                              </button>
-                            </div>
-                          ) : (
-                            <div className="flex items-center justify-end gap-1 group">
-                              <span className={
-                                v.quantity === 0 ? "text-red-400 font-bold" :
-                                v.status === "low" ? "text-amber-400 font-semibold" :
-                                "text-green-400 font-semibold"
-                              }>
-                                {v.quantity}
-                              </span>
-                              <button onClick={() => startEdit(v)} className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-white ml-1">
-                                <Pencil size={11} />
-                              </button>
-                            </div>
-                          )}
-                        </td>
-
-                        {/* Status */}
-                        <td className="px-3 py-2"><StatusBadge status={v.status} /></td>
-
-                        {/* Actions */}
-                        <td className="px-3 py-2">
-                          <div className="flex items-center justify-center gap-1.5">
-                            <button
-                              onClick={() => printQR(v.sku, v.productName, v.size)}
-                              title="Imprimir QR Code"
-                              className="p-1.5 rounded hover:bg-indigo-500/20 text-indigo-400 hover:text-indigo-300 transition-colors"
-                            >
-                              <QrCode size={15} />
-                            </button>
-                            <button
-                              onClick={() => setDeleteId(v.id)}
-                              title="Excluir"
-                              className="p-1.5 rounded hover:bg-red-500/20 text-muted-foreground hover:text-red-400 transition-colors"
-                            >
-                              <Trash2 size={15} />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
+      {isError && (
+        <div className="flex items-center justify-center py-24 text-rose-500 text-sm">
+          Erro ao carregar. Recarregue a página.
         </div>
       )}
 
-      {/* Delete confirmation */}
-      <AlertDialog open={!!deleteId} onOpenChange={open => { if (!open) setDeleteId(null); }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Confirmar exclusão</AlertDialogTitle>
-            <AlertDialogDescription>
-              Esta variação será removida permanentemente do estoque. Esta ação não pode ser desfeita.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>Cancelar</AlertDialogCancel>
-            <AlertDialogAction onClick={confirmDelete} disabled={deleting} className="bg-destructive hover:bg-destructive/90">
-              {deleting ? "Excluindo..." : "Excluir"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {!isLoading && !isError && filtered.length === 0 && (
+        <div className="flex flex-col items-center justify-center py-24 gap-3 text-muted-foreground">
+          <Package size={48} className="opacity-20" />
+          <p className="text-sm">
+            {search ? "Nenhum resultado para esta busca." : "Nenhum produto cadastrado."}
+          </p>
+        </div>
+      )}
 
-      {/* Hidden QR code generator (used for printing) */}
-      <div className="hidden">
-        <QRCode value="placeholder" />
+      <div className="space-y-3">
+        {filtered.map(group => {
+          const isOpen = !collapsed.has(group.productId);
+          const totalQty = group.variations.reduce((s, v) => s + v.quantity, 0);
+          const hasZero = group.variations.some(v => v.status === "zero");
+          const hasLow = !hasZero && group.variations.some(v => v.status === "low");
+
+          return (
+            <div
+              key={group.productId}
+              className="border border-border rounded-2xl overflow-hidden bg-card shadow-sm"
+            >
+              <button
+                className="w-full flex items-center gap-3 p-4 hover:bg-muted/30 transition-colors text-left"
+                onClick={() => toggleCollapse(group.productId)}
+              >
+                <div className="flex-shrink-0 w-14 h-14 rounded-xl overflow-hidden bg-muted flex items-center justify-center border border-border">
+                  {group.productImageUrl ? (
+                    <img
+                      src={group.productImageUrl}
+                      alt={group.productName}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <ImageOff size={22} className="text-muted-foreground opacity-30" />
+                  )}
+                </div>
+
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-bold text-foreground">{group.productName}</span>
+                    <code className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded font-mono">
+                      {group.productCode}
+                    </code>
+                    <span className="text-xs text-muted-foreground">{group.productColor}</span>
+                  </div>
+                  <div className="flex items-center gap-3 mt-1">
+                    <span className="text-xs text-muted-foreground">
+                      {group.variations.length} variação{group.variations.length !== 1 ? "ões" : ""}
+                    </span>
+                    <span className="text-xs font-bold text-foreground">{totalQty} un. total</span>
+                    {hasZero && (
+                      <span className="text-xs font-semibold text-rose-500">⚠ Sem estoque</span>
+                    )}
+                    {hasLow && (
+                      <span className="text-xs font-semibold text-amber-500">⚠ Estoque baixo</span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex-shrink-0 text-muted-foreground">
+                  {isOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+                </div>
+              </button>
+
+              {isOpen && (
+                <div className="border-t border-border px-4 pb-4 pt-3">
+                  <div className="flex flex-wrap gap-3">
+                    {group.variations.map(v => (
+                      <LabelCard
+                        key={v.id}
+                        v={v}
+                        size={labelSize}
+                        onEdit={setEditing}
+                        onDelete={handleDelete}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
+
+      {editing && (
+        <EditModal
+          v={editing}
+          onClose={() => setEditing(null)}
+          onSave={(id, quantity, externalSku) =>
+            saveMutation.mutate({ id, quantity, externalSku })
+          }
+        />
+      )}
     </div>
   );
 }
