@@ -1,36 +1,91 @@
-import { useState, useRef } from "react";
-import { useListAllVariations, useDeleteVariation, getListAllVariationsQueryKey } from "@workspace/api-client-react";
+import { useState, useRef, useCallback } from "react";
+import {
+  useListAllVariations,
+  useDeleteVariation,
+  useUpdateProduct,
+  useUpdateVariation,
+  useUploadProductImage,
+  useDeleteProductImage,
+  getListAllVariationsQueryKey,
+} from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Search, Package, Printer, Trash2, Download, ChevronLeft, ChevronRight,
-  QrCode, X, CheckSquare, Square, Tag,
+  QrCode, X, CheckSquare, Square, Tag, Pencil, Camera, ImageOff, Loader2,
 } from "lucide-react";
 import { useLocation } from "wouter";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { QRCodeSVG as QRCode } from "qrcode.react";
 
-type SortField = "sku" | "productName" | "quantity";
-type SortOrder = "asc" | "desc";
+type VariationItem = {
+  id: number;
+  productId: number;
+  productName: string;
+  productCode: string;
+  productColor: string;
+  productImageUrl: string | null;
+  size: string;
+  sku: string;
+  externalSku: string | null;
+  quantity: number;
+  status: string;
+};
+
+async function resizeImageToBase64(file: File, maxPx = 800): Promise<{ imageData: string; mimeType: string }> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const scale = Math.min(1, maxPx / Math.max(img.width, img.height));
+      const w = Math.round(img.width * scale);
+      const h = Math.round(img.height * scale);
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      canvas.getContext("2d")!.drawImage(img, 0, 0, w, h);
+      URL.revokeObjectURL(url);
+      const mimeType = file.type === "image/png" ? "image/png" : "image/jpeg";
+      const dataUrl = canvas.toDataURL(mimeType, 0.85);
+      const imageData = dataUrl.split(",")[1];
+      resolve({ imageData, mimeType });
+    };
+    img.onerror = reject;
+    img.src = url;
+  });
+}
 
 export default function InventoryPage() {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(25);
-  const [sortBy, setSortBy] = useState<SortField>("productName");
-  const [sortOrder, setSortOrder] = useState<SortOrder>("asc");
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [printItem, setPrintItem] = useState<{ sku: string; productName: string; size: string } | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
-  const printRef = useRef<HTMLDivElement>(null);
+  const [editItem, setEditItem] = useState<VariationItem | null>(null);
+  const [uploadingProductId, setUploadingProductId] = useState<number | null>(null);
+
+  // Edit form state
+  const [editName, setEditName] = useState("");
+  const [editCode, setEditCode] = useState("");
+  const [editColor, setEditColor] = useState("");
+  const [editThreshold, setEditThreshold] = useState(5);
+  const [editExtSku, setEditExtSku] = useState("");
+  const [editQty, setEditQty] = useState(0);
+  const [editSaving, setEditSaving] = useState(false);
+
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const photoProductIdRef = useRef<number | null>(null);
+
   const { toast } = useToast();
   const { hasPermission, isMaster } = useAuth();
   const queryClient = useQueryClient();
@@ -42,12 +97,20 @@ export default function InventoryPage() {
   );
 
   const deleteVariation = useDeleteVariation();
+  const updateProduct = useUpdateProduct();
+  const updateVariation = useUpdateVariation();
+  const uploadImage = useUploadProductImage();
+  const deleteImage = useDeleteProductImage();
+
+  const invalidate = useCallback(() => {
+    queryClient.invalidateQueries({ queryKey: getListAllVariationsQueryKey() });
+  }, [queryClient]);
 
   const handleDelete = async () => {
     if (!deleteId) return;
     try {
       await deleteVariation.mutateAsync({ id: deleteId });
-      queryClient.invalidateQueries({ queryKey: getListAllVariationsQueryKey() });
+      invalidate();
       toast({ title: "Variação excluída" });
     } catch {
       toast({ title: "Erro ao excluir", variant: "destructive" });
@@ -64,7 +127,7 @@ export default function InventoryPage() {
       <html><head><title>Etiqueta</title>
       <style>body{font-family:sans-serif;display:flex;justify-content:center;align-items:center;height:100vh;margin:0}
       .label{text-align:center;padding:20px;border:2px solid #000;display:inline-block}
-      .sku{font-family:monospace;font-size:14px;margin-top:8px;font-weight:bold}</style>
+      </style>
       </head><body><div class="label">${content.innerHTML}</div>
       <script>window.onload=()=>{window.print();window.close()}</script></body></html>
     `);
@@ -72,7 +135,6 @@ export default function InventoryPage() {
   };
 
   type VariationRow = NonNullable<typeof data>["items"][number];
-
   const exportCsv = (items?: VariationRow[]) => {
     const rows_ = items ?? data?.items;
     if (!rows_) return;
@@ -89,16 +151,86 @@ export default function InventoryPage() {
     a.click();
   };
 
-  const statusColors = {
+  // Photo upload trigger
+  const handlePhotoClick = (productId: number) => {
+    photoProductIdRef.current = productId;
+    photoInputRef.current?.click();
+  };
+
+  const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    const productId = photoProductIdRef.current;
+    if (!file || !productId) return;
+    e.target.value = "";
+    setUploadingProductId(productId);
+    try {
+      const { imageData, mimeType } = await resizeImageToBase64(file);
+      await uploadImage.mutateAsync({ id: productId, data: { imageData, mimeType } });
+      invalidate();
+      toast({ title: "Foto atualizada!", description: "Todas as variações do mesmo produto foram atualizadas." });
+    } catch {
+      toast({ title: "Erro ao enviar foto", variant: "destructive" });
+    } finally {
+      setUploadingProductId(null);
+      photoProductIdRef.current = null;
+    }
+  };
+
+  const handleRemovePhoto = async (productId: number) => {
+    setUploadingProductId(productId);
+    try {
+      await deleteImage.mutateAsync({ id: productId });
+      invalidate();
+      toast({ title: "Foto removida" });
+    } catch {
+      toast({ title: "Erro ao remover foto", variant: "destructive" });
+    } finally {
+      setUploadingProductId(null);
+    }
+  };
+
+  // Edit dialog
+  const openEdit = (v: VariationItem) => {
+    setEditItem(v);
+    setEditName(v.productName);
+    setEditCode(v.productCode);
+    setEditColor(v.productColor);
+    setEditExtSku(v.externalSku ?? "");
+    setEditQty(v.quantity);
+    setEditThreshold(5);
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editItem) return;
+    setEditSaving(true);
+    try {
+      await updateProduct.mutateAsync({
+        id: editItem.productId,
+        data: { name: editName, code: editCode, color: editColor, lowStockThreshold: editThreshold },
+      });
+      await updateVariation.mutateAsync({
+        id: editItem.id,
+        data: { externalSku: editExtSku || undefined, quantity: editQty },
+      });
+      invalidate();
+      toast({ title: "Produto atualizado com sucesso!" });
+      setEditItem(null);
+    } catch {
+      toast({ title: "Erro ao salvar", variant: "destructive" });
+    } finally {
+      setEditSaving(false);
+    }
+  };
+
+  const statusColors: Record<string, string> = {
     healthy: "bg-green-500/15 text-green-300 border-green-500/30",
     low: "bg-amber-500/15 text-amber-300 border-amber-500/30",
     zero: "bg-red-500/15 text-red-300 border-red-500/30",
   };
-  const statusLabels = { healthy: "Normal", low: "Baixo", zero: "Zerado" };
+  const statusLabels: Record<string, string> = { healthy: "Normal", low: "Baixo", zero: "Zerado" };
 
   const totalPages = data ? Math.ceil(data.total / limit) : 1;
-
-  const currentItems = data?.items ?? [];
+  const currentItems = (data?.items ?? []) as VariationItem[];
   const allCurrentSelected = currentItems.length > 0 && currentItems.every(v => selected.has(v.id));
 
   function toggleSelectAll() {
@@ -115,38 +247,28 @@ export default function InventoryPage() {
 
   const selectedItems = currentItems.filter(v => selected.has(v.id));
 
-  function goToBatchLabels() {
-    // Navigate to labels-batch. Selection is page-local, so we just navigate.
-    navigate("/labels-batch");
-  }
-
-  function clearSearch() {
-    setSearch("");
-    setPage(1);
-  }
-
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-5">
+      {/* Hidden photo input */}
+      <input ref={photoInputRef} type="file" accept="image/*" className="hidden" onChange={handlePhotoChange} />
+
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-foreground">Estoque</h1>
           <p className="text-muted-foreground text-sm">{data?.total ?? 0} variações</p>
         </div>
-        <div className="flex items-center gap-2">
-          {hasPermission("csvExport") && (
-            <Button variant="outline" onClick={() => exportCsv()} data-testid="button-export-csv">
-              <Download size={16} className="mr-2" />
-              Exportar CSV
-            </Button>
-          )}
-        </div>
+        {hasPermission("csvExport") && (
+          <Button variant="outline" onClick={() => exportCsv()} data-testid="button-export-csv">
+            <Download size={16} className="mr-2" />
+            Exportar CSV
+          </Button>
+        )}
       </div>
 
       {/* Filters */}
       <Card className="border-card-border">
         <CardContent className="p-4">
           <div className="flex flex-wrap gap-3 items-center">
-            {/* Search with X */}
             <div className="relative flex-1 min-w-48">
               <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
               <Input
@@ -159,15 +281,13 @@ export default function InventoryPage() {
               />
               {search && (
                 <button
-                  onClick={clearSearch}
+                  onClick={() => { setSearch(""); setPage(1); }}
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
-                  aria-label="Limpar busca"
                 >
                   <X size={15} />
                 </button>
               )}
             </div>
-
             <Select value={status} onValueChange={v => { setStatus(v); setPage(1); }}>
               <SelectTrigger className="w-40" data-testid="select-status">
                 <SelectValue placeholder="Status" />
@@ -179,7 +299,6 @@ export default function InventoryPage() {
                 <SelectItem value="zero">Zerado</SelectItem>
               </SelectContent>
             </Select>
-
             <Select value={String(limit)} onValueChange={v => { setLimit(Number(v)); setPage(1); }}>
               <SelectTrigger className="w-36">
                 <SelectValue />
@@ -190,14 +309,7 @@ export default function InventoryPage() {
                 <SelectItem value="100">100 por página</SelectItem>
               </SelectContent>
             </Select>
-
-            {/* Select all */}
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={toggleSelectAll}
-              className="gap-1.5 shrink-0"
-            >
+            <Button variant="outline" size="sm" onClick={toggleSelectAll} className="gap-1.5 shrink-0">
               {allCurrentSelected ? <CheckSquare size={15} /> : <Square size={15} />}
               {allCurrentSelected ? "Desmarcar todos" : "Selecionar todos"}
             </Button>
@@ -213,17 +325,17 @@ export default function InventoryPage() {
           </span>
           <div className="flex gap-2 ml-auto">
             {hasPermission("csvExport") && (
-              <Button size="sm" variant="outline" onClick={() => exportCsv(selectedItems)} className="gap-1.5">
+              <Button size="sm" variant="outline" onClick={() => exportCsv(selectedItems as VariationRow[])} className="gap-1.5">
                 <Download size={14} /> Exportar selecionados
               </Button>
             )}
             {hasPermission("qrPrinting") && (
-              <Button size="sm" variant="outline" onClick={goToBatchLabels} className="gap-1.5">
+              <Button size="sm" variant="outline" onClick={() => navigate("/labels-batch")} className="gap-1.5">
                 <Tag size={14} /> Imprimir etiquetas
               </Button>
             )}
             <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())} className="text-muted-foreground">
-              <X size={14} className="mr-1" /> Limpar seleção
+              <X size={14} className="mr-1" /> Limpar
             </Button>
           </div>
         </div>
@@ -237,12 +349,10 @@ export default function InventoryPage() {
               <tr className="border-b border-border bg-muted/40">
                 <th className="px-4 py-3 w-10">
                   <button onClick={toggleSelectAll} className="text-muted-foreground hover:text-foreground">
-                    {allCurrentSelected
-                      ? <CheckSquare size={16} className="text-indigo-400" />
-                      : <Square size={16} />}
+                    {allCurrentSelected ? <CheckSquare size={16} className="text-indigo-400" /> : <Square size={16} />}
                   </button>
                 </th>
-                <th className="text-left px-4 py-3 font-medium text-muted-foreground w-14">Foto</th>
+                <th className="text-left px-4 py-3 font-medium text-muted-foreground w-16">Foto</th>
                 <th className="text-left px-4 py-3 font-medium text-muted-foreground">Produto</th>
                 <th className="text-left px-4 py-3 font-medium text-muted-foreground">Código</th>
                 <th className="text-left px-4 py-3 font-medium text-muted-foreground">Cor</th>
@@ -272,6 +382,7 @@ export default function InventoryPage() {
                 </tr>
               ) : currentItems.map(v => {
                 const isSel = selected.has(v.id);
+                const isUploading = uploadingProductId === v.productId;
                 return (
                   <tr
                     key={v.id}
@@ -289,21 +400,50 @@ export default function InventoryPage() {
 
                     {/* Photo */}
                     <td className="px-4 py-3">
-                      <div className="w-10 h-10 rounded-md bg-muted overflow-hidden">
-                        {v.productImageUrl ? (
-                          <img src={v.productImageUrl} alt="" className="w-full h-full object-cover" />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center">
-                            <Package size={14} className="text-muted-foreground" />
+                      <div className="relative w-11 h-11 group">
+                        {isUploading ? (
+                          <div className="w-11 h-11 rounded-md bg-muted flex items-center justify-center">
+                            <Loader2 size={16} className="animate-spin text-muted-foreground" />
                           </div>
+                        ) : v.productImageUrl ? (
+                          <>
+                            <img
+                              src={v.productImageUrl}
+                              alt=""
+                              className="w-11 h-11 rounded-md object-cover cursor-pointer"
+                              onClick={() => handlePhotoClick(v.productId)}
+                            />
+                            {/* Remove photo button */}
+                            <button
+                              onClick={e => { e.stopPropagation(); handleRemovePhoto(v.productId); }}
+                              className="absolute -top-1.5 -right-1.5 hidden group-hover:flex items-center justify-center w-5 h-5 rounded-full bg-red-500 text-white shadow"
+                              title="Remover foto"
+                            >
+                              <X size={10} />
+                            </button>
+                            {/* Replace overlay */}
+                            <div
+                              className="absolute inset-0 rounded-md bg-black/50 hidden group-hover:flex items-center justify-center cursor-pointer"
+                              onClick={() => handlePhotoClick(v.productId)}
+                            >
+                              <Camera size={14} className="text-white" />
+                            </div>
+                          </>
+                        ) : (
+                          <button
+                            onClick={() => handlePhotoClick(v.productId)}
+                            className="w-11 h-11 rounded-md bg-muted flex items-center justify-center hover:bg-muted/60 hover:border hover:border-dashed hover:border-primary/50 transition-all group/btn"
+                            title="Adicionar foto"
+                          >
+                            <Package size={14} className="text-muted-foreground group-hover/btn:hidden" />
+                            <Camera size={14} className="text-primary hidden group-hover/btn:block" />
+                          </button>
                         )}
                       </div>
                     </td>
 
                     {/* Product name */}
-                    <td className="px-4 py-3">
-                      <div className="font-medium text-foreground">{v.productName}</div>
-                    </td>
+                    <td className="px-4 py-3 font-medium text-foreground">{v.productName}</td>
 
                     {/* Code */}
                     <td className="px-4 py-3">
@@ -323,13 +463,24 @@ export default function InventoryPage() {
                     </td>
 
                     <td className="px-4 py-3">
-                      <Badge className={statusColors[v.status as keyof typeof statusColors] + " border"}>
-                        {statusLabels[v.status as keyof typeof statusLabels]}
+                      <Badge className={statusColors[v.status] + " border"}>
+                        {statusLabels[v.status]}
                       </Badge>
                     </td>
 
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-1">
+                        {/* Edit */}
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground"
+                          onClick={() => openEdit(v)}
+                          title="Editar"
+                        >
+                          <Pencil size={14} />
+                        </Button>
+                        {/* QR Print */}
                         {hasPermission("qrPrinting") && (
                           <Button
                             variant="ghost"
@@ -341,6 +492,7 @@ export default function InventoryPage() {
                             <QrCode size={14} />
                           </Button>
                         )}
+                        {/* Delete */}
                         {(hasPermission("deleteProduct") || isMaster) && (
                           <Button
                             variant="ghost"
@@ -377,6 +529,114 @@ export default function InventoryPage() {
           </div>
         </div>
       </Card>
+
+      {/* Edit Dialog */}
+      <Dialog open={!!editItem} onOpenChange={open => !open && setEditItem(null)}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Pencil size={16} />
+              Editar Variação
+            </DialogTitle>
+          </DialogHeader>
+          {editItem && (
+            <div className="space-y-5">
+              {/* Product fields */}
+              <div>
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">
+                  Produto (afeta todas as variações deste código + cor)
+                </p>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label className="text-sm">Nome</Label>
+                    <Input value={editName} onChange={e => setEditName(e.target.value)} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-sm">Código</Label>
+                    <Input value={editCode} onChange={e => setEditCode(e.target.value.toUpperCase())} className="font-mono" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-sm">Cor</Label>
+                    <Input value={editColor} onChange={e => setEditColor(e.target.value.toUpperCase())} className="font-mono" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-sm">Alerta estoque baixo</Label>
+                    <Input type="number" min={1} value={editThreshold} onChange={e => setEditThreshold(parseInt(e.target.value) || 5)} />
+                  </div>
+                </div>
+              </div>
+
+              <div className="border-t border-border" />
+
+              {/* Variation fields */}
+              <div>
+                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">
+                  Variação — <span className="font-mono text-foreground">{editItem.sku}</span>
+                </p>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label className="text-sm">Quantidade</Label>
+                    <Input type="number" min={0} value={editQty} onChange={e => setEditQty(parseInt(e.target.value) || 0)} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-sm">SKU Externo / Código de barras</Label>
+                    <Input
+                      value={editExtSku}
+                      onChange={e => setEditExtSku(e.target.value)}
+                      placeholder="Opcional"
+                      className="font-mono text-xs"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Photo shortcut */}
+              <div className="flex items-center gap-3 p-3 rounded-lg bg-muted/40 border border-border">
+                <div className="w-12 h-12 rounded-md overflow-hidden bg-muted flex-shrink-0">
+                  {editItem.productImageUrl
+                    ? <img src={editItem.productImageUrl} alt="" className="w-full h-full object-cover" />
+                    : <div className="w-full h-full flex items-center justify-center"><Package size={16} className="text-muted-foreground" /></div>
+                  }
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs font-medium text-foreground">Foto do produto</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">Atualiza todas as variações do mesmo código + cor</p>
+                </div>
+                <div className="flex gap-2 flex-shrink-0">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="gap-1.5"
+                    onClick={() => { setEditItem(null); handlePhotoClick(editItem.productId); }}
+                  >
+                    <Camera size={13} />
+                    {editItem.productImageUrl ? "Trocar" : "Adicionar"}
+                  </Button>
+                  {editItem.productImageUrl && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="gap-1.5 text-destructive hover:text-destructive"
+                      onClick={() => { handleRemovePhoto(editItem!.productId); setEditItem(null); }}
+                    >
+                      <ImageOff size={13} />
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEditItem(null)}>Cancelar</Button>
+            <Button onClick={handleSaveEdit} disabled={editSaving}>
+              {editSaving ? <Loader2 size={14} className="mr-2 animate-spin" /> : null}
+              Salvar alterações
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* QR Print Dialog */}
       <Dialog open={!!printItem} onOpenChange={() => setPrintItem(null)}>
