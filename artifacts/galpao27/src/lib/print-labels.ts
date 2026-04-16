@@ -11,68 +11,30 @@ export interface PrintVariation {
 
 export type PrintLabelSize = "60x40" | "50x25";
 
-const LABEL_CSS: Record<PrintLabelSize, string> = {
-  "60x40": `
-    .label {
-      width: 60mm;
-      height: 40mm;
-      display: flex;
-      flex-direction: row;
-      align-items: center;
-      gap: 3mm;
-      padding: 3mm;
-      box-sizing: border-box;
-      border: 0.3mm solid #ccc;
-      border-radius: 2mm;
-      page-break-inside: avoid;
-      break-inside: avoid;
-      overflow: hidden;
-    }
-    .label img { width: 24mm; height: 24mm; flex-shrink: 0; }
-    .label .info { flex: 1; overflow: hidden; display: flex; flex-direction: column; gap: 1mm; }
-    .label .sku { font-family: monospace; font-size: 5.5pt; font-weight: bold; word-break: break-all; line-height: 1.2; }
-    .label .name { font-size: 5pt; color: #555; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .label .tags { display: flex; gap: 1mm; flex-wrap: wrap; align-items: center; }
-    .label .tag { font-size: 5pt; font-weight: bold; background: #eee; padding: 0.5mm 1.5mm; border-radius: 1mm; }
-    .label .qty { font-size: 7pt; font-weight: 900; color: #000; }
-    .label .ext { font-size: 4.5pt; color: #777; }
-  `,
-  "50x25": `
-    .label {
-      width: 50mm;
-      height: 25mm;
-      display: flex;
-      flex-direction: row;
-      align-items: center;
-      gap: 2mm;
-      padding: 2mm;
-      box-sizing: border-box;
-      border: 0.3mm solid #ccc;
-      border-radius: 1.5mm;
-      page-break-inside: avoid;
-      break-inside: avoid;
-      overflow: hidden;
-    }
-    .label img { width: 16mm; height: 16mm; flex-shrink: 0; }
-    .label .info { flex: 1; overflow: hidden; display: flex; flex-direction: column; gap: 0.8mm; }
-    .label .sku { font-family: monospace; font-size: 4.5pt; font-weight: bold; word-break: break-all; line-height: 1.2; }
-    .label .name { font-size: 4pt; color: #555; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .label .tags { display: flex; gap: 1mm; flex-wrap: wrap; align-items: center; }
-    .label .tag { font-size: 4pt; font-weight: bold; background: #eee; padding: 0.3mm 1mm; border-radius: 1mm; }
-    .label .qty { font-size: 6pt; font-weight: 900; color: #000; }
-    .label .ext { font-size: 3.5pt; color: #777; }
-  `,
+const PAGE_SIZE: Record<PrintLabelSize, { w: string; h: string; qrMm: number; fontSize: { sku: string; name: string; tag: string; ext: string }; imgMm: number; gap: string; pad: string }> = {
+  "60x40": {
+    w: "60mm", h: "40mm", qrMm: 26, imgMm: 26,
+    fontSize: { sku: "6pt", name: "5pt", tag: "5pt", ext: "4.5pt" },
+    gap: "3mm", pad: "2.5mm",
+  },
+  "50x25": {
+    w: "50mm", h: "25mm", qrMm: 17, imgMm: 17,
+    fontSize: { sku: "5pt", name: "4pt", tag: "4pt", ext: "3.5pt" },
+    gap: "2mm", pad: "2mm",
+  },
 };
 
 export async function printLabels(
   variations: PrintVariation[],
   size: PrintLabelSize
 ): Promise<void> {
+  const cfg = PAGE_SIZE[size];
+
   const qrDataUrls: string[] = await Promise.all(
     variations.map(v =>
       QRCode.toDataURL(v.sku, {
         margin: 1,
-        width: size === "60x40" ? 120 : 80,
+        width: size === "60x40" ? 200 : 130,
         color: { dark: "#000", light: "#fff" },
       })
     )
@@ -82,7 +44,7 @@ export async function printLabels(
     .map(
       (v, i) => `
     <div class="label">
-      <img src="${qrDataUrls[i]}" alt="QR ${v.sku}" />
+      <img src="${qrDataUrls[i]}" alt="QR" />
       <div class="info">
         <div class="sku">${v.sku}</div>
         ${size === "60x40" ? `<div class="name">${v.productName} · ${v.productColor}</div>` : ""}
@@ -95,9 +57,6 @@ export async function printLabels(
     )
     .join("\n");
 
-  const perRow = size === "60x40" ? 3 : 4;
-  const gap = size === "60x40" ? "4mm" : "3mm";
-
   const html = `<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -105,27 +64,70 @@ export async function printLabels(
   <title>Etiquetas QR Code</title>
   <style>
     @page {
-      margin: 10mm;
-      size: A4 portrait;
+      size: ${cfg.w} ${cfg.h};
+      margin: 0;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
+    html, body {
       font-family: Arial, sans-serif;
       background: white;
       color: black;
+      width: ${cfg.w};
     }
-    .grid {
+    .label {
+      width: ${cfg.w};
+      height: ${cfg.h};
       display: flex;
-      flex-wrap: wrap;
-      gap: ${gap};
+      flex-direction: row;
+      align-items: center;
+      gap: ${cfg.gap};
+      padding: ${cfg.pad};
+      overflow: hidden;
+      page-break-after: always;
     }
-    ${LABEL_CSS[size]}
+    .label:last-child { page-break-after: auto; }
+    .label img {
+      width: ${cfg.imgMm}mm;
+      height: ${cfg.imgMm}mm;
+      flex-shrink: 0;
+    }
+    .label .info {
+      flex: 1;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      gap: 1mm;
+    }
+    .label .sku {
+      font-family: monospace;
+      font-size: ${cfg.fontSize.sku};
+      font-weight: bold;
+      word-break: break-all;
+      line-height: 1.2;
+    }
+    .label .name {
+      font-size: ${cfg.fontSize.name};
+      color: #444;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .label .tags { display: flex; gap: 1mm; align-items: center; flex-wrap: wrap; }
+    .label .tag {
+      font-size: ${cfg.fontSize.tag};
+      font-weight: bold;
+      background: #eee;
+      padding: 0.3mm 1.2mm;
+      border-radius: 1mm;
+    }
+    .label .ext {
+      font-size: ${cfg.fontSize.ext};
+      color: #666;
+    }
   </style>
 </head>
 <body>
-  <div class="grid">
-    ${labelsHtml}
-  </div>
+  ${labelsHtml}
   <script>
     window.onload = function() {
       setTimeout(function() { window.print(); }, 300);
@@ -134,7 +136,7 @@ export async function printLabels(
 </body>
 </html>`;
 
-  const win = window.open("", "_blank", "width=900,height=700");
+  const win = window.open("", "_blank", "width=600,height=400");
   if (!win) {
     alert("Permita pop-ups para imprimir as etiquetas.");
     return;

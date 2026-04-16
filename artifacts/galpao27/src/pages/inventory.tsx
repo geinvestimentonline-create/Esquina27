@@ -1,7 +1,7 @@
 import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { QRCodeSVG as QRCode } from "qrcode.react";
-import { Pencil, Trash2, Check, X, Search, Package, ChevronDown, ChevronUp, ImageOff, Printer } from "lucide-react";
+import { Pencil, Trash2, Check, X, Search, Package, ChevronDown, ChevronUp, ImageOff, Printer, ChevronsUpDown } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
@@ -346,6 +346,16 @@ export default function InventoryPage() {
     });
   }
 
+  const allCollapsed = filtered.length > 0 && filtered.every(g => collapsed.has(g.productId));
+
+  function toggleAll() {
+    if (allCollapsed) {
+      setCollapsed(new Set());
+    } else {
+      setCollapsed(new Set(filtered.map(g => g.productId)));
+    }
+  }
+
   const totalVariations = data?.length ?? 0;
 
   return (
@@ -360,6 +370,15 @@ export default function InventoryPage() {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          {filtered.length > 0 && (
+            <button
+              onClick={toggleAll}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border border-border bg-card text-muted-foreground hover:text-foreground hover:border-foreground/40 transition-all"
+            >
+              <ChevronsUpDown size={13} />
+              {allCollapsed ? "Expandir todos" : "Recolher todos"}
+            </button>
+          )}
           <span className="text-xs text-muted-foreground font-medium">Etiqueta:</span>
           {(["60x40", "50x25"] as LabelSize[]).map(s => (
             <button
