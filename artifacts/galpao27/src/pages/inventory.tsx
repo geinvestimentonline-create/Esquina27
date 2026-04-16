@@ -365,7 +365,7 @@ export default function InventoryPage() {
           <h1 className="text-2xl font-bold text-foreground">Painel de Estoque</h1>
           <p className="text-sm text-muted-foreground">
             {groups.length} produto{groups.length !== 1 ? "s" : ""} ·{" "}
-            {totalVariations} variação{totalVariations !== 1 ? "ões" : ""}
+            {totalVariations} {totalVariations !== 1 ? "variações" : "variação"}
           </p>
         </div>
 
@@ -466,7 +466,7 @@ export default function InventoryPage() {
                     </div>
                     <div className="flex items-center gap-3 mt-1">
                       <span className="text-xs text-muted-foreground">
-                        {group.variations.length} variação{group.variations.length !== 1 ? "ões" : ""}
+                        {group.variations.length} {group.variations.length !== 1 ? "variações" : "variação"}
                       </span>
                       <span className="text-xs font-bold text-foreground">{totalQty} un. total</span>
                       {hasZero && (
