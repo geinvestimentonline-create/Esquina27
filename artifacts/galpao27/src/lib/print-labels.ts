@@ -89,7 +89,6 @@ export async function printLabels(
         <div class="tags">
           <span class="tag">Tam ${v.size}</span>
         </div>
-        <div class="qty">${v.quantity} un.</div>
         ${v.externalSku ? `<div class="ext">Ext: ${v.externalSku}</div>` : ""}
       </div>
     </div>`
