@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from "react";
+import { flushSync } from "react-dom";
 import { Search, Camera, CameraOff, Package, CheckCircle, AlertTriangle, XCircle, ScanLine, User, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -158,47 +159,36 @@ export default function LookupPage() {
     { query: { enabled: mode === "name" && nameSearch.trim().length >= 2 } }
   );
 
-  // Start camera AFTER the DOM div is visible (scanning===true triggers re-render first)
-  useEffect(() => {
-    if (!scanning) return;
+  async function startCamera() {
+    // flushSync shows the div immediately before the scanner initializes
+    flushSync(() => setScanning(true));
+    try {
+      const { Html5Qrcode } = await import("html5-qrcode");
+      const scanner = new Html5Qrcode("lookup-qr-reader");
+      html5QrcodeRef.current = scanner;
+      await scanner.start(
+        { facingMode: "environment" },
+        { fps: 10, qrbox: { width: 250, height: 250 } },
+        (decoded: string) => {
+          stopCamera();
+          setQuery(decoded);
+          lookup(decoded);
+        },
+        () => {}
+      );
+    } catch {
+      toast({ title: "Câmera não disponível", description: "Verifique as permissões do navegador.", variant: "destructive" });
+      setScanning(false);
+    }
+  }
 
-    let cancelled = false;
-
-    (async () => {
-      try {
-        const { Html5Qrcode } = await import("html5-qrcode");
-        if (cancelled) return;
-        const scanner = new Html5Qrcode("lookup-qr-reader");
-        html5QrcodeRef.current = scanner;
-        await scanner.start(
-          { facingMode: "environment" },
-          { fps: 10, qrbox: { width: 250, height: 250 } },
-          (decoded: string) => {
-            doStopCamera();
-            setQuery(decoded);
-            setScanning(false);
-            lookupCode(decoded);
-          },
-          () => {}
-        );
-      } catch {
-        if (!cancelled) {
-          toast({ title: "Câmera não disponível", description: "Verifique as permissões do navegador.", variant: "destructive" });
-          setScanning(false);
-        }
-      }
-    })();
-
-    return () => { cancelled = true; };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scanning]);
-
-  async function doStopCamera() {
+  async function stopCamera() {
     const scanner = html5QrcodeRef.current as { stop: () => Promise<void>; clear: () => void } | null;
     if (scanner) {
       try { await scanner.stop(); scanner.clear(); } catch {}
       html5QrcodeRef.current = null;
     }
+    setScanning(false);
   }
 
   async function lookup(code: string) {
@@ -215,15 +205,6 @@ export default function LookupPage() {
     } finally {
       setLoading(false);
     }
-  }
-
-  function lookupCode(code: string) {
-    lookup(code);
-  }
-
-  function stopCamera() {
-    doStopCamera();
-    setScanning(false);
   }
 
   function resetSku() {

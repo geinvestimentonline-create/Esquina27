@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { flushSync } from "react-dom";
 import { useCreateMovement, getListAllVariationsQueryKey, getGetDashboardSummaryQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Camera, CameraOff, CheckCircle, Package } from "lucide-react";
@@ -50,39 +51,26 @@ export default function CameraScanPage() {
     }
   };
 
-  // Start camera AFTER DOM div is visible (scanning===true re-renders first)
-  useEffect(() => {
-    if (!scanning) return;
-
-    let cancelled = false;
-
-    (async () => {
-      try {
-        const { Html5Qrcode } = await import("html5-qrcode");
-        if (cancelled) return;
-        const scanner = new Html5Qrcode("qr-reader");
-        html5QrcodeRef.current = scanner;
-        await scanner.start(
-          { facingMode: "environment" },
-          { fps: 10, qrbox: { width: 250, height: 250 } },
-          async (decodedText: string) => {
-            await lookupCode(decodedText);
-          },
-          () => {}
-        );
-      } catch {
-        if (!cancelled) {
-          toast({ title: "Erro ao abrir câmera", description: "Verifique as permissões da câmera.", variant: "destructive" });
-          setScanning(false);
-        }
-      }
-    })();
-
-    return () => { cancelled = true; };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scanning]);
-
-  const startCamera = () => setScanning(true);
+  const startCamera = async () => {
+    // flushSync makes the div visible in the DOM before the scanner initializes
+    flushSync(() => setScanning(true));
+    try {
+      const { Html5Qrcode } = await import("html5-qrcode");
+      const scanner = new Html5Qrcode("qr-reader");
+      html5QrcodeRef.current = scanner;
+      await scanner.start(
+        { facingMode: "environment" },
+        { fps: 10, qrbox: { width: 250, height: 250 } },
+        async (decodedText: string) => {
+          await lookupCode(decodedText);
+        },
+        () => {}
+      );
+    } catch {
+      toast({ title: "Erro ao abrir câmera", description: "Verifique as permissões da câmera.", variant: "destructive" });
+      setScanning(false);
+    }
+  };
 
   const stopCamera = async () => {
     const scanner = html5QrcodeRef.current as { stop: () => Promise<void> } | null;
