@@ -1,7 +1,7 @@
-import { useState } from "react";
-import { useListProducts, useListProductVariations, useCreateMovement, getListAllVariationsQueryKey, getGetDashboardSummaryQueryKey, getListHistoryQueryKey } from "@workspace/api-client-react";
-import { useQueryClient } from "@tanstack/react-query";
-import { PackagePlus } from "lucide-react";
+import { useState, useRef, useEffect } from "react";
+import { useCreateMovement, getListAllVariationsQueryKey, getGetDashboardSummaryQueryKey, getListHistoryQueryKey } from "@workspace/api-client-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { PackagePlus, Search, X } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,20 +12,88 @@ import { useToast } from "@/hooks/use-toast";
 
 const NOTE_PRESETS = ["Reposição fornecedor", "Venda", "Item danificado", "Devolução", "Ajuste de inventário"];
 
+interface Product {
+  id: number;
+  code: string;
+  name: string;
+  color: string;
+}
+
+interface Variation {
+  id: number;
+  size: string;
+  quantity: number;
+}
+
+async function fetchAllProducts(): Promise<Product[]> {
+  const res = await fetch("/api/products?page=1&limit=5000", { credentials: "include" });
+  if (!res.ok) throw new Error("Erro ao carregar produtos");
+  const data = await res.json();
+  return data.items ?? [];
+}
+
+async function fetchVariations(productId: number): Promise<Variation[]> {
+  const res = await fetch(`/api/products/${productId}/variations`, { credentials: "include" });
+  if (!res.ok) throw new Error("Erro ao carregar variações");
+  return res.json();
+}
+
 export default function MovementsPage() {
   const [type, setType] = useState<"entry" | "exit">("entry");
-  const [productId, setProductId] = useState<string>("");
   const [variationId, setVariationId] = useState<string>("");
   const [quantity, setQuantity] = useState(1);
   const [note, setNote] = useState("");
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
-  const { data: products } = useListProducts({ limit: 1000 });
-  const { data: variations } = useListProductVariations(
-    parseInt(productId) || 0,
-    { query: { enabled: !!productId && productId !== "", queryKey: [["listProductVariations", productId]] } }
-  );
+  const [productSearch, setProductSearch] = useState("");
+  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [showDropdown, setShowDropdown] = useState(false);
+  const searchRef = useRef<HTMLDivElement>(null);
+
+  const { data: allProducts = [] } = useQuery<Product[]>({
+    queryKey: ["all-products-movements"],
+    queryFn: fetchAllProducts,
+    staleTime: 1000 * 60 * 5,
+  });
+
+  const { data: variations = [] } = useQuery<Variation[]>({
+    queryKey: ["variations-for-product", selectedProduct?.id],
+    queryFn: () => fetchVariations(selectedProduct!.id),
+    enabled: !!selectedProduct,
+  });
+
+  const filtered = productSearch.trim().length < 1 ? [] : allProducts.filter(p => {
+    const q = productSearch.toLowerCase();
+    return (
+      p.name.toLowerCase().includes(q) ||
+      p.code.toLowerCase().includes(q) ||
+      p.color.toLowerCase().includes(q)
+    );
+  }).slice(0, 50);
+
+  useEffect(() => {
+    function handleClick(e: MouseEvent) {
+      if (searchRef.current && !searchRef.current.contains(e.target as Node)) {
+        setShowDropdown(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, []);
+
+  function selectProduct(p: Product) {
+    setSelectedProduct(p);
+    setProductSearch(`${p.code} — ${p.name} (${p.color})`);
+    setShowDropdown(false);
+    setVariationId("");
+  }
+
+  function clearProduct() {
+    setSelectedProduct(null);
+    setProductSearch("");
+    setVariationId("");
+  }
 
   const createMovement = useCreateMovement();
 
@@ -43,7 +111,7 @@ export default function MovementsPage() {
       queryClient.invalidateQueries({ queryKey: getListAllVariationsQueryKey() });
       queryClient.invalidateQueries({ queryKey: getGetDashboardSummaryQueryKey() });
       queryClient.invalidateQueries({ queryKey: getListHistoryQueryKey() });
-      setProductId("");
+      clearProduct();
       setVariationId("");
       setQuantity(1);
       setNote("");
@@ -73,53 +141,68 @@ export default function MovementsPage() {
             <div className="space-y-1.5">
               <Label className="text-sm font-medium">Tipo de movimentação</Label>
               <div className="flex gap-2">
-                <Button
-                  type="button"
-                  variant={type === "entry" ? "default" : "outline"}
-                  className="flex-1"
-                  onClick={() => setType("entry")}
-                  data-testid="button-type-entry"
-                >
-                  Entrada
-                </Button>
-                <Button
-                  type="button"
-                  variant={type === "exit" ? "default" : "outline"}
-                  className="flex-1"
-                  onClick={() => setType("exit")}
-                  data-testid="button-type-exit"
-                >
-                  Saida
-                </Button>
+                <Button type="button" variant={type === "entry" ? "default" : "outline"} className="flex-1" onClick={() => setType("entry")}>Entrada</Button>
+                <Button type="button" variant={type === "exit" ? "default" : "outline"} className="flex-1" onClick={() => setType("exit")}>Saída</Button>
               </div>
             </div>
 
-            {/* Product */}
+            {/* Product search */}
             <div className="space-y-1.5">
               <Label className="text-sm font-medium">Produto</Label>
-              <Select value={productId} onValueChange={v => { setProductId(v); setVariationId(""); }}>
-                <SelectTrigger data-testid="select-product">
-                  <SelectValue placeholder="Selecione um produto" />
-                </SelectTrigger>
-                <SelectContent>
-                  {products?.items.map(p => (
-                    <SelectItem key={p.id} value={String(p.id)}>
-                      {p.code} — {p.name} ({p.color})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <div ref={searchRef} className="relative">
+                <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+                <Input
+                  className="pl-9 pr-8"
+                  placeholder="Digite o nome, código ou cor do produto..."
+                  value={productSearch}
+                  onChange={e => {
+                    setProductSearch(e.target.value);
+                    setShowDropdown(true);
+                    if (selectedProduct) { setSelectedProduct(null); setVariationId(""); }
+                  }}
+                  onFocus={() => { if (productSearch.trim().length >= 1) setShowDropdown(true); }}
+                />
+                {productSearch && (
+                  <button type="button" onClick={clearProduct} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-white">
+                    <X size={14} />
+                  </button>
+                )}
+                {showDropdown && filtered.length > 0 && (
+                  <div className="absolute z-50 w-full mt-1 bg-popover border border-border rounded-lg shadow-lg max-h-64 overflow-y-auto">
+                    {filtered.map(p => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        className="w-full text-left px-3 py-2.5 text-sm hover:bg-muted transition-colors border-b border-border/40 last:border-0"
+                        onMouseDown={() => selectProduct(p)}
+                      >
+                        <span className="font-mono text-indigo-300 text-xs">{p.code}</span>
+                        <span className="text-white ml-2">{p.name}</span>
+                        <span className="text-muted-foreground ml-1.5 text-xs">({p.color})</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {showDropdown && productSearch.trim().length >= 1 && filtered.length === 0 && (
+                  <div className="absolute z-50 w-full mt-1 bg-popover border border-border rounded-lg shadow-lg px-3 py-3 text-sm text-muted-foreground">
+                    Nenhum produto encontrado
+                  </div>
+                )}
+              </div>
+              {allProducts.length > 0 && (
+                <p className="text-xs text-muted-foreground">{allProducts.length} produtos carregados</p>
+              )}
             </div>
 
             {/* Variation */}
             <div className="space-y-1.5">
               <Label className="text-sm font-medium">Variação / Tamanho</Label>
-              <Select value={variationId} onValueChange={setVariationId} disabled={!productId}>
-                <SelectTrigger data-testid="select-variation">
-                  <SelectValue placeholder={productId ? "Selecione o tamanho" : "Selecione um produto primeiro"} />
+              <Select value={variationId} onValueChange={setVariationId} disabled={!selectedProduct}>
+                <SelectTrigger>
+                  <SelectValue placeholder={selectedProduct ? "Selecione o tamanho" : "Selecione um produto primeiro"} />
                 </SelectTrigger>
                 <SelectContent>
-                  {variations?.map(v => (
+                  {variations.map(v => (
                     <SelectItem key={v.id} value={String(v.id)}>
                       Tam. {v.size} — Estoque: {v.quantity}
                     </SelectItem>
@@ -131,14 +214,7 @@ export default function MovementsPage() {
             {/* Quantity */}
             <div className="space-y-1.5">
               <Label className="text-sm font-medium">Quantidade</Label>
-              <Input
-                type="number"
-                min={1}
-                value={quantity}
-                onChange={e => setQuantity(parseInt(e.target.value) || 1)}
-                className="w-32"
-                data-testid="input-qty"
-              />
+              <Input type="number" min={1} value={quantity} onChange={e => setQuantity(parseInt(e.target.value) || 1)} className="w-32" />
             </div>
 
             {/* Note */}
@@ -146,26 +222,17 @@ export default function MovementsPage() {
               <Label className="text-sm font-medium">Motivo / Observação</Label>
               <div className="flex flex-wrap gap-2 mb-2">
                 {NOTE_PRESETS.map(p => (
-                  <button
-                    key={p}
-                    type="button"
+                  <button key={p} type="button"
                     className="text-xs px-2.5 py-1 rounded-full border border-border hover:bg-muted transition-colors"
-                    onClick={() => setNote(p)}
-                  >
+                    onClick={() => setNote(p)}>
                     {p}
                   </button>
                 ))}
               </div>
-              <Textarea
-                value={note}
-                onChange={e => setNote(e.target.value)}
-                placeholder="Observação opcional..."
-                rows={2}
-                data-testid="input-note"
-              />
+              <Textarea value={note} onChange={e => setNote(e.target.value)} placeholder="Observação opcional..." rows={2} />
             </div>
 
-            <Button type="submit" className="w-full" disabled={createMovement.isPending} data-testid="button-submit">
+            <Button type="submit" className="w-full" disabled={createMovement.isPending}>
               {createMovement.isPending ? "Registrando..." : "Registrar Movimentação"}
             </Button>
           </form>

@@ -5,7 +5,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useLocation } from "wouter";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Search, ShieldAlert, Pencil, Check, X, TrendingUp, DollarSign, PackageSearch } from "lucide-react";
+import { Search, ShieldAlert, Pencil, Check, X, TrendingUp, DollarSign, PackageSearch, Copy } from "lucide-react";
 
 async function apiFetch(url: string, options: RequestInit = {}) {
   const res = await fetch(url, {
@@ -56,6 +56,7 @@ export default function MasterProductsPage() {
 
   const [search, setSearch] = useState("");
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [editingProductId, setEditingProductId] = useState<number | null>(null);
   const [editField, setEditField] = useState<"cost" | "sale" | null>(null);
   const [editValue, setEditValue] = useState("");
 
@@ -81,26 +82,61 @@ export default function MasterProductsPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["master-products"] });
       qc.invalidateQueries({ queryKey: ["pricing-products"] });
-      setEditingId(null); setEditField(null);
-      toast({ title: "Preço atualizado!" });
     },
     onError: () => toast({ title: "Erro ao salvar", variant: "destructive" }),
   });
 
-  function startEdit(v: Variation, field: "cost" | "sale") {
+  function startEdit(product: Product, v: Variation, field: "cost" | "sale") {
     setEditingId(v.id);
+    setEditingProductId(product.id);
     setEditField(field);
     const val = field === "cost" ? v.costPriceCents : v.salePriceCents;
     setEditValue((val / 100).toFixed(2).replace(".", ","));
   }
 
-  function commitEdit(v: Variation) {
+  async function commitEdit(v: Variation) {
     const cents = parseCents(editValue);
-    if (editField === "cost")  saveMutation.mutate({ id: v.id, costPriceCents: cents });
-    if (editField === "sale")  saveMutation.mutate({ id: v.id, salePriceCents: cents });
+    const field = editField;
+    if (!field) return;
+
+    const productId = editingProductId;
+    setEditingId(null); setEditField(null); setEditingProductId(null);
+
+    // Save primary variation
+    await saveMutation.mutateAsync({
+      id: v.id,
+      ...(field === "cost" ? { costPriceCents: cents } : { salePriceCents: cents }),
+    });
+
+    // Replicate to all sibling variations (same product)
+    const product = products.find(p => p.id === productId);
+    if (!product) return;
+
+    const siblings = product.variations.filter(s => s.id !== v.id);
+    if (siblings.length === 0) return;
+
+    await Promise.all(
+      siblings.map(s =>
+        apiFetch(`/api/pricing/variation/${s.id}`, {
+          method: "PATCH",
+          body: JSON.stringify(field === "cost" ? { costPriceCents: cents } : { salePriceCents: cents }),
+        })
+      )
+    );
+
+    qc.invalidateQueries({ queryKey: ["master-products"] });
+    qc.invalidateQueries({ queryKey: ["pricing-products"] });
+
+    const label = field === "cost" ? "Custo" : "Venda";
+    toast({
+      title: `${label} atualizado!`,
+      description: siblings.length > 0
+        ? `Replicado para mais ${siblings.length} variação(ões) do produto.`
+        : undefined,
+    });
   }
 
-  function cancelEdit() { setEditingId(null); setEditField(null); }
+  function cancelEdit() { setEditingId(null); setEditField(null); setEditingProductId(null); }
 
   const filtered = products.filter(p => {
     if (!search.trim()) return true;
@@ -118,19 +154,17 @@ export default function MasterProductsPage() {
 
   return (
     <div className="p-6 space-y-5">
-      {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-2xl font-bold text-white flex items-center gap-2">
             <ShieldAlert size={20} className="text-indigo-400" /> Produtos — Visão Master
           </h1>
           <p className="text-muted-foreground text-sm mt-0.5">
-            Todos os produtos com custo e preço de venda. Visível apenas para o administrador.
+            Custo e venda. Ao editar uma variação, o valor é replicado para todas as variações do produto.
           </p>
         </div>
       </div>
 
-      {/* Summary cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="bg-card border border-border rounded-xl p-4">
           <p className="text-muted-foreground text-xs mb-1">Total SKUs</p>
@@ -160,14 +194,20 @@ export default function MasterProductsPage() {
         </div>
       </div>
 
-      {/* Search */}
       <div className="relative">
         <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
         <Input className="pl-9" placeholder="Buscar produto, código, cor ou SKU..."
           value={search} onChange={e => setSearch(e.target.value)} />
       </div>
 
-      {/* Table */}
+      {/* Replication hint */}
+      <div className="flex items-start gap-2 text-xs text-muted-foreground bg-indigo-500/5 border border-indigo-500/20 rounded-lg px-3 py-2.5">
+        <Copy size={13} className="text-indigo-400 mt-0.5 shrink-0" />
+        <span>
+          Ao editar o <strong className="text-indigo-300">Preço de Custo</strong> ou <strong className="text-green-300">Preço de Venda</strong> de qualquer variação, o valor é aplicado automaticamente a <strong>todas as variações</strong> do mesmo produto.
+        </span>
+      </div>
+
       {isLoading ? (
         <div className="text-center py-16 text-muted-foreground text-sm">Carregando produtos...</div>
       ) : filtered.length === 0 ? (
@@ -230,7 +270,6 @@ export default function MasterProductsPage() {
                               </span>
                             </td>
 
-                            {/* Cost price */}
                             <td className="px-4 py-2.5 text-right">
                               {isEditingThis && editField === "cost" ? (
                                 <div className="flex items-center justify-end gap-1">
@@ -246,7 +285,7 @@ export default function MasterProductsPage() {
                                   <span className={hasCost ? "text-red-300 font-semibold" : "text-muted-foreground italic"}>
                                     {hasCost ? toReal(v.costPriceCents) : "—"}
                                   </span>
-                                  <button onClick={() => startEdit(v, "cost")}
+                                  <button onClick={() => startEdit(product, v, "cost")}
                                     className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-white">
                                     <Pencil size={11} />
                                   </button>
@@ -254,7 +293,6 @@ export default function MasterProductsPage() {
                               )}
                             </td>
 
-                            {/* Sale price */}
                             <td className="px-4 py-2.5 text-right">
                               {isEditingThis && editField === "sale" ? (
                                 <div className="flex items-center justify-end gap-1">
@@ -270,7 +308,7 @@ export default function MasterProductsPage() {
                                   <span className={hasSale ? "text-green-300 font-semibold" : "text-muted-foreground italic"}>
                                     {hasSale ? toReal(v.salePriceCents) : "—"}
                                   </span>
-                                  <button onClick={() => startEdit(v, "sale")}
+                                  <button onClick={() => startEdit(product, v, "sale")}
                                     className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-white">
                                     <Pencil size={11} />
                                   </button>
@@ -278,7 +316,6 @@ export default function MasterProductsPage() {
                               )}
                             </td>
 
-                            {/* Margin */}
                             <td className="px-4 py-2.5 text-right">
                               {margin !== null ? (
                                 <span className={parseFloat(margin) >= 20 ? "text-emerald-400 font-semibold" : parseFloat(margin) >= 10 ? "text-amber-400" : "text-red-400"}>

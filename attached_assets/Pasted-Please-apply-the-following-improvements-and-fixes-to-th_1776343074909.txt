@@ -1,0 +1,65 @@
+Please apply the following improvements and fixes to the inventory system:
+
+### 1. SKU Cost Replication Logic
+In the Product Registration (Master / Product Creation section):
+
+When a product has the same SKU with multiple sizes (variations), and only the color changes, the cost must be automatically replicated to all variations.
+
+Example:
+- SKU: 056095-BEIGE
+- Sizes: 44, 46, 48, 50, etc.
+- All these variations share the same cost
+
+So:
+- If the user enters the cost for one variation, it should automatically apply to all variations with the same SKU and color
+- This should also work for other colors under the same base SKU
+
+### 2. Fix product loading in “Register Movement”
+In the Stock Movement (Entry/Exit) section:
+
+Currently:
+- Not all products are loading
+- The dropdown/select is not showing all available products
+
+Fix:
+- Replace the dropdown with a search input field
+- The user should be able to:
+  - Start typing the product name or SKU
+  - Get filtered suggestions (autocomplete)
+  - Select the correct product and variation
+
+This will improve performance and avoid loading issues.
+
+### 3. Rebuild Inventory (Stock) page with a simpler and stable structure
+
+Create a new Inventory/Stock section below the camera scanner module.
+
+This section must be simple, stable, and reliable (avoid complex logic that causes bugs).
+
+It should display all products in a table, including:
+
+- Product image (photo)
+- Product code
+- SKU
+- Color
+- Size / variation
+- Quantity in stock
+- Stock status (low / zero / ok)
+- QR Code button (linked to SKU, for printing labels)
+- Edit button
+- Delete button
+
+Important:
+- The QR Code must be printable and linked to the SKU
+- This will be used to label physical products in the warehouse
+
+### 4. General requirement
+Please prioritize:
+- Simplicity
+- Stability
+- Correct data display
+- Avoid complex logic that may break
+
+The system must be reliable because it will be used in a real company environment.
+
+Focus on making everything work correctly rather than adding unnecessary complexity.
