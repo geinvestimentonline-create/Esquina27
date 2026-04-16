@@ -42,9 +42,20 @@ type VariationItem = {
 const ALL_VARIATIONS_KEY = ["/api/variations", "all"] as const;
 
 async function fetchAllVariations(): Promise<{ items: VariationItem[]; total: number }> {
-  const res = await fetch("/api/variations?page=1&limit=5000", { credentials: "include" });
-  if (!res.ok) throw new Error(`Erro ${res.status}`);
-  return res.json();
+  let res: Response;
+  try {
+    res = await fetch("/api/variations?page=1&limit=5000", { credentials: "include" });
+  } catch (networkErr) {
+    console.error("[inventory] network error fetching variations:", networkErr);
+    throw networkErr;
+  }
+  if (!res.ok) {
+    console.error("[inventory] HTTP error:", res.status, res.statusText);
+    throw new Error(`HTTP ${res.status} ${res.statusText}`);
+  }
+  const data = await res.json() as { items?: VariationItem[]; total?: number };
+  console.log("[inventory] loaded", (data.items ?? []).length, "of", data.total, "variations");
+  return { items: data.items ?? [], total: data.total ?? 0 };
 }
 
 async function resizeImageToBase64(file: File, maxPx = 800): Promise<{ imageData: string; mimeType: string }> {
@@ -116,10 +127,11 @@ export default function InventoryPage() {
   }, []);
 
   // Fetch ALL variations once — client-side filter/paginate
-  const { data: rawData, isLoading, isError } = useQuery({
+  const { data: rawData, isLoading, isError, error, refetch } = useQuery({
     queryKey: ALL_VARIATIONS_KEY,
     queryFn: fetchAllVariations,
     staleTime: 1000 * 60 * 2,
+    retry: 2,
   });
 
   const allItems = useMemo(() => (rawData?.items ?? []) as VariationItem[], [rawData]);
@@ -354,7 +366,7 @@ export default function InventoryPage() {
         <div>
           <h1 className="text-2xl font-bold text-foreground">Estoque</h1>
           <p className="text-muted-foreground text-sm flex items-center gap-1.5">
-            {isLoading ? "Carregando..." : isError ? "Erro ao carregar" : `${filteredItems.length} variações`}
+            {isLoading ? "Carregando..." : isError ? "Erro ao carregar dados" : `${filteredItems.length} variações`}
             {isLoading && <Loader2 size={12} className="animate-spin opacity-60" />}
           </p>
         </div>
@@ -553,6 +565,20 @@ export default function InventoryPage() {
                     ))}
                   </tr>
                 ))
+              ) : isError ? (
+                <tr>
+                  <td colSpan={10} className="px-4 py-12 text-center">
+                    <div className="flex flex-col items-center gap-3">
+                      <p className="text-destructive font-medium">Erro ao carregar estoque</p>
+                      <p className="text-muted-foreground text-xs max-w-sm">
+                        {error instanceof Error ? error.message : "Tente novamente ou recarregue a página"}
+                      </p>
+                      <Button size="sm" variant="outline" onClick={() => refetch()}>
+                        <Loader2 size={14} className="mr-1.5" /> Tentar novamente
+                      </Button>
+                    </div>
+                  </td>
+                </tr>
               ) : currentItems.length === 0 ? (
                 <tr>
                   <td colSpan={10} className="px-4 py-12 text-center text-muted-foreground">
