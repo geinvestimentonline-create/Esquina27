@@ -1,13 +1,13 @@
 import { useState, useRef, useCallback, useEffect, useMemo } from "react";
 import {
-  useListAllVariations,
   useDeleteVariation,
   useUpdateProduct,
   useUpdateVariation,
   useUploadProductImage,
   useDeleteProductImage,
 } from "@workspace/api-client-react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, useQuery } from "@tanstack/react-query";
+
 import {
   Search, Package, Printer, Trash2, Download, ChevronLeft, ChevronRight,
   QrCode, X, CheckSquare, Square, Tag, Pencil, Camera, ImageOff, Loader2,
@@ -38,6 +38,14 @@ type VariationItem = {
   quantity: number;
   status: string;
 };
+
+const ALL_VARIATIONS_KEY = ["/api/variations", "all"] as const;
+
+async function fetchAllVariations(): Promise<{ items: VariationItem[]; total: number }> {
+  const res = await fetch("/api/variations?page=1&limit=5000", { credentials: "include" });
+  if (!res.ok) throw new Error(`Erro ${res.status}`);
+  return res.json();
+}
 
 async function resizeImageToBase64(file: File, maxPx = 800): Promise<{ imageData: string; mimeType: string }> {
   return new Promise((resolve, reject) => {
@@ -108,7 +116,11 @@ export default function InventoryPage() {
   }, []);
 
   // Fetch ALL variations once — client-side filter/paginate
-  const { data: rawData, isLoading } = useListAllVariations({ limit: 2000, page: 1 });
+  const { data: rawData, isLoading, isError } = useQuery({
+    queryKey: ALL_VARIATIONS_KEY,
+    queryFn: fetchAllVariations,
+    staleTime: 1000 * 60 * 2,
+  });
 
   const allItems = useMemo(() => (rawData?.items ?? []) as VariationItem[], [rawData]);
 
@@ -164,7 +176,7 @@ export default function InventoryPage() {
   const deleteImage = useDeleteProductImage();
 
   const invalidate = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: getListAllVariationsQueryKey() });
+    queryClient.invalidateQueries({ queryKey: ALL_VARIATIONS_KEY });
   }, [queryClient]);
 
   const handleBatchDelete = async () => {
@@ -217,7 +229,7 @@ export default function InventoryPage() {
     win.document.close();
   };
 
-  type VariationRow = NonNullable<typeof rawData>["items"][number];
+  type VariationRow = VariationItem;
   const exportCsv = (items?: VariationRow[]) => {
     const rows_ = items ?? filteredItems;
     if (!rows_) return;
@@ -342,7 +354,7 @@ export default function InventoryPage() {
         <div>
           <h1 className="text-2xl font-bold text-foreground">Estoque</h1>
           <p className="text-muted-foreground text-sm flex items-center gap-1.5">
-            {isLoading ? "Carregando..." : `${filteredItems.length} variações`}
+            {isLoading ? "Carregando..." : isError ? "Erro ao carregar" : `${filteredItems.length} variações`}
             {isLoading && <Loader2 size={12} className="animate-spin opacity-60" />}
           </p>
         </div>
