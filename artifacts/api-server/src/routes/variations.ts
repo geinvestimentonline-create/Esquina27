@@ -27,9 +27,12 @@ interface VariationsCache {
 }
 
 let variationsCache: VariationsCache | null = null;
-const CACHE_TTL_MS = 90_000; // rebuild from DB every 90 seconds
+const CACHE_TTL_MS = 90_000; // stale-while-revalidate threshold
+let _cacheRefreshing = false; // stampede guard
 
 export async function populateVariationsCache(): Promise<void> {
+  if (_cacheRefreshing) return; // another refresh already in flight
+  _cacheRefreshing = true;
   try {
     const rows = await db
       .select({ variation: productVariationsTable, product: productsTable })
@@ -42,14 +45,18 @@ export async function populateVariationsCache(): Promise<void> {
     logger.info({ count: items.length }, "Variations cache populated");
   } catch (err) {
     logger.warn({ err }, "Failed to populate variations cache — will fallback to DB on next request");
+  } finally {
+    _cacheRefreshing = false;
   }
 }
 
 export function invalidateVariationsCache() {
   variationsCache = null;
+  // Immediately kick off a background repopulation so cache is warm again quickly
+  populateVariationsCache().catch(() => {});
 }
 
-// Background auto-refresh: keep cache alive without blocking requests
+// Background auto-refresh: refresh stale cache without blocking requests
 function startCacheAutoRefresh() {
   setInterval(() => {
     if (variationsCache && Date.now() - variationsCache.ts > CACHE_TTL_MS) {
@@ -110,16 +117,25 @@ router.get("/variations", requireAuth, async (req, res, next): Promise<void> => 
 
     // -----------------------------------------------------------------------
     // FAST PATH: serve from in-memory cache when no filters active
+    // Uses stale-while-revalidate: serve even stale cache, refresh in background
     // -----------------------------------------------------------------------
-    if (!hasFilters && variationsCache && Date.now() - variationsCache.ts < CACHE_TTL_MS) {
+    if (!hasFilters && variationsCache) {
+      const age = Date.now() - variationsCache.ts;
+      // Trigger background refresh if stale, but STILL serve from cache
+      if (age > CACHE_TTL_MS) {
+        logger.info({ age }, "Variations cache stale — refreshing in background");
+        populateVariationsCache().catch(() => {});
+      }
       const all = variationsCache.all;
       const items = limit >= all.length ? all : all.slice(offset, offset + limit);
       res.json({ items, total: all.length, page, limit, cached: true });
       return;
     }
 
+    logger.info({ hasFilters, hasCacheData: !!variationsCache }, "Variations cache MISS — hitting DB");
+
     // -----------------------------------------------------------------------
-    // SLOW PATH: query database (also used to refresh cache)
+    // SLOW PATH: query database (cache not yet populated or filters active)
     // -----------------------------------------------------------------------
     const conditions: ReturnType<typeof eq>[] = [];
 
