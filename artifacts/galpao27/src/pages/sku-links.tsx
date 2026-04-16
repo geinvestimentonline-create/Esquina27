@@ -1,7 +1,8 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
+import { flushSync } from "react-dom";
 import { useListSkuLinks, useCreateSkuLink, useDeleteSkuLink, useListProducts, useListProductVariations, getListSkuLinksQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Link2, Trash2, Search, X } from "lucide-react";
+import { Link2, Trash2, Search, X, Camera, CameraOff } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,7 +19,9 @@ export default function SkuLinksPage() {
   const [variationId, setVariationId] = useState("");
   const [externalSku, setExternalSku] = useState("");
   const [deleteId, setDeleteId] = useState<number | null>(null);
+  const [scanning, setScanning] = useState(false);
   const searchRef = useRef<HTMLDivElement>(null);
+  const html5QrcodeRef = useRef<unknown>(null);
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
@@ -59,6 +62,62 @@ export default function SkuLinksPage() {
     setVariationId("");
     setShowDropdown(false);
   }
+
+  const stopCamera = async () => {
+    const scanner = html5QrcodeRef.current as { stop: () => Promise<void>; clear: () => void } | null;
+    if (scanner) {
+      try { await scanner.stop(); scanner.clear(); } catch {}
+      html5QrcodeRef.current = null;
+    }
+    setScanning(false);
+  };
+
+  const startCamera = async () => {
+    flushSync(() => setScanning(true));
+    try {
+      const { Html5Qrcode, Html5QrcodeSupportedFormats } = await import("html5-qrcode");
+      const scanner = new Html5Qrcode("sku-link-qr-reader", {
+        formatsToSupport: [
+          Html5QrcodeSupportedFormats.QR_CODE,
+          Html5QrcodeSupportedFormats.EAN_13,
+          Html5QrcodeSupportedFormats.EAN_8,
+          Html5QrcodeSupportedFormats.CODE_128,
+          Html5QrcodeSupportedFormats.CODE_39,
+          Html5QrcodeSupportedFormats.UPC_A,
+          Html5QrcodeSupportedFormats.UPC_E,
+        ],
+        verbose: false,
+      });
+      html5QrcodeRef.current = scanner;
+
+      await scanner.start(
+        { facingMode: "environment" },
+        { fps: 25, qrbox: { width: 280, height: 130 }, aspectRatio: 1.5 },
+        async (decoded: string) => {
+          await stopCamera();
+          setExternalSku(decoded);
+          toast({ title: "Código escaneado!", description: decoded });
+        },
+        () => {}
+      );
+
+      // Try continuous autofocus silently
+      try {
+        const stream = (scanner as unknown as { mediaStream?: MediaStream }).mediaStream;
+        const track = stream?.getVideoTracks?.()?.[0];
+        if (track) await track.applyConstraints({ advanced: [{ focusMode: "continuous" } as MediaTrackConstraintSet] });
+      } catch { /* ignored */ }
+
+    } catch {
+      toast({ title: "Erro ao abrir câmera", description: "Verifique as permissões da câmera.", variant: "destructive" });
+      setScanning(false);
+    }
+  };
+
+  useEffect(() => {
+    return () => { stopCamera(); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -104,16 +163,44 @@ export default function SkuLinksPage() {
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-4">
+
+            {/* External barcode field with camera button */}
             <div className="space-y-1.5">
               <Label className="text-sm font-medium">Código Externo / Barcode</Label>
-              <Input
-                value={externalSku}
-                onChange={e => setExternalSku(e.target.value)}
-                placeholder="Ex: 7891234567890"
-                data-testid="input-external-sku"
-              />
+              <div className="flex gap-2">
+                <Input
+                  value={externalSku}
+                  onChange={e => setExternalSku(e.target.value)}
+                  placeholder="Ex: 7891234567890"
+                  data-testid="input-external-sku"
+                  className="flex-1"
+                />
+                <Button
+                  type="button"
+                  variant={scanning ? "destructive" : "outline"}
+                  size="sm"
+                  className="h-10 px-3 shrink-0"
+                  onClick={scanning ? stopCamera : startCamera}
+                  title={scanning ? "Parar câmera" : "Escanear com câmera"}
+                >
+                  {scanning ? <CameraOff size={18} /> : <Camera size={18} />}
+                </Button>
+              </div>
+
+              {/* Inline camera preview */}
+              {scanning && (
+                <div className="mt-2 space-y-1">
+                  <p className="text-xs text-muted-foreground text-center">Aponte para o código de barras</p>
+                  <div
+                    id="sku-link-qr-reader"
+                    className="w-full rounded-xl overflow-hidden bg-muted"
+                    style={{ maxHeight: 260 }}
+                  />
+                </div>
+              )}
             </div>
 
+            {/* Product search */}
             <div className="space-y-1.5" ref={searchRef}>
               <Label className="text-sm font-medium">Produto</Label>
               <div className="relative">
@@ -165,6 +252,7 @@ export default function SkuLinksPage() {
               )}
             </div>
 
+            {/* Variation select */}
             <div className="space-y-1.5">
               <Label className="text-sm font-medium">Variação / Tamanho</Label>
               <Select value={variationId} onValueChange={setVariationId} disabled={!productId}>
