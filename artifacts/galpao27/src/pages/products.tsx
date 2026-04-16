@@ -1,7 +1,13 @@
-import { useState } from "react";
-import { useCreateProduct, useCreateProductVariation, getListProductsQueryKey, getListAllVariationsQueryKey } from "@workspace/api-client-react";
+import { useState, useRef } from "react";
+import {
+  useCreateProduct,
+  useCreateProductVariation,
+  useUploadProductImage,
+  getListProductsQueryKey,
+  getListAllVariationsQueryKey,
+} from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Package, Plus, X } from "lucide-react";
+import { Package, Plus, X, Camera, ImageOff } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,6 +21,29 @@ const COLORS = ["PRETO", "BRANCO", "CINZA", "BEGE", "AZUL", "AZUL MARINHO", "VER
 
 type SizeMode = "numerico" | "letra" | "personalizado";
 
+async function resizeImageToBase64(file: File, maxPx = 800): Promise<{ imageData: string; mimeType: string }> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const scale = Math.min(1, maxPx / Math.max(img.width, img.height));
+      const w = Math.round(img.width * scale);
+      const h = Math.round(img.height * scale);
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      canvas.getContext("2d")!.drawImage(img, 0, 0, w, h);
+      URL.revokeObjectURL(url);
+      const mimeType = file.type === "image/png" ? "image/png" : "image/jpeg";
+      const dataUrl = canvas.toDataURL(mimeType, 0.85);
+      const imageData = dataUrl.split(",")[1];
+      resolve({ imageData, mimeType });
+    };
+    img.onerror = reject;
+    img.src = url;
+  });
+}
+
 export default function ProductsPage() {
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
@@ -26,11 +55,18 @@ export default function ProductsPage() {
   const [quantity, setQuantity] = useState(0);
   const [mode, setMode] = useState<"add" | "replace">("add");
   const [lowStockThreshold, setLowStockThreshold] = useState(5);
+
+  // Photo state
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+  const [photoData, setPhotoData] = useState<{ imageData: string; mimeType: string } | null>(null);
+
+  const photoInputRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
   const createProduct = useCreateProduct();
   const createVariation = useCreateProductVariation();
+  const uploadImage = useUploadProductImage();
 
   const finalColor = color === "__custom__" ? customColor : color;
   const skuPreview = code && finalColor && sizes.length > 0
@@ -62,6 +98,29 @@ export default function ProductsPage() {
     setCustomInput("");
   }
 
+  async function handlePhotoFile(file: File) {
+    if (!file.type.startsWith("image/")) return;
+    try {
+      const result = await resizeImageToBase64(file);
+      setPhotoData(result);
+      setPhotoPreview(`data:${result.mimeType};base64,${result.imageData}`);
+    } catch {
+      toast({ title: "Erro ao processar imagem", variant: "destructive" });
+    }
+  }
+
+  function handlePhotoDrop(e: React.DragEvent) {
+    e.preventDefault();
+    const file = e.dataTransfer.files[0];
+    if (file) handlePhotoFile(file);
+  }
+
+  function clearPhoto() {
+    setPhotoPreview(null);
+    setPhotoData(null);
+    if (photoInputRef.current) photoInputRef.current.value = "";
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!code || !name || !finalColor || sizes.length === 0) {
@@ -81,19 +140,25 @@ export default function ProductsPage() {
         });
       }
 
+      // Upload photo if selected
+      if (photoData) {
+        await uploadImage.mutateAsync({ id: product.id, data: photoData });
+      }
+
       toast({ title: "Produto cadastrado!", description: `${sizes.length} variação(ões) criadas.` });
       queryClient.invalidateQueries({ queryKey: getListProductsQueryKey() });
       queryClient.invalidateQueries({ queryKey: getListAllVariationsQueryKey() });
 
       setCode(""); setName(""); setColor(""); setCustomColor("");
       setSizes([]); setQuantity(0); setCustomInput("");
+      clearPhoto();
     } catch (err: unknown) {
       const msg = (err as { data?: { error?: string } })?.data?.error || "Erro ao cadastrar";
       toast({ title: "Erro", description: msg, variant: "destructive" });
     }
   };
 
-  const isPending = createProduct.isPending || createVariation.isPending;
+  const isPending = createProduct.isPending || createVariation.isPending || uploadImage.isPending;
 
   return (
     <div className="p-6 max-w-2xl mx-auto space-y-6">
@@ -141,6 +206,59 @@ export default function ProductsPage() {
               {color === "__custom__" && (
                 <Input value={customColor} onChange={e => setCustomColor(e.target.value.toUpperCase())}
                   placeholder="Digite a cor ou referência" className="mt-2" />
+              )}
+            </div>
+
+            {/* Photo upload */}
+            <div className="space-y-2">
+              <Label className="text-sm font-medium">Foto do Produto <span className="text-muted-foreground font-normal">(opcional)</span></Label>
+              <input
+                ref={photoInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={e => { const f = e.target.files?.[0]; if (f) handlePhotoFile(f); }}
+              />
+
+              {photoPreview ? (
+                <div className="flex items-center gap-4 p-3 rounded-xl border border-border bg-muted/30">
+                  <img src={photoPreview} alt="Preview" className="w-20 h-20 rounded-lg object-cover flex-shrink-0" />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium text-foreground">Foto selecionada</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">Será enviada ao cadastrar o produto</p>
+                  </div>
+                  <div className="flex flex-col gap-2 flex-shrink-0">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="gap-1.5"
+                      onClick={() => photoInputRef.current?.click()}
+                    >
+                      <Camera size={13} /> Trocar
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="gap-1.5 text-destructive hover:text-destructive"
+                      onClick={clearPhoto}
+                    >
+                      <ImageOff size={13} /> Remover
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div
+                  className="border-2 border-dashed border-border rounded-xl p-5 text-center cursor-pointer hover:border-primary/40 hover:bg-muted/20 transition-colors"
+                  onClick={() => photoInputRef.current?.click()}
+                  onDragOver={e => e.preventDefault()}
+                  onDrop={handlePhotoDrop}
+                >
+                  <Camera size={24} className="mx-auto mb-2 text-muted-foreground/50" />
+                  <p className="text-sm text-muted-foreground">Arraste uma imagem ou <span className="text-primary underline">clique para selecionar</span></p>
+                  <p className="text-xs text-muted-foreground/60 mt-1">JPG, PNG — redimensionada automaticamente</p>
+                </div>
               )}
             </div>
 

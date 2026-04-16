@@ -73,6 +73,8 @@ export default function InventoryPage() {
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [editItem, setEditItem] = useState<VariationItem | null>(null);
   const [uploadingProductId, setUploadingProductId] = useState<number | null>(null);
+  const [confirmBatchDelete, setConfirmBatchDelete] = useState(false);
+  const [batchDeleting, setBatchDeleting] = useState(false);
 
   // Edit form state
   const [editName, setEditName] = useState("");
@@ -105,6 +107,28 @@ export default function InventoryPage() {
   const invalidate = useCallback(() => {
     queryClient.invalidateQueries({ queryKey: getListAllVariationsQueryKey() });
   }, [queryClient]);
+
+  const handleBatchDelete = async () => {
+    setBatchDeleting(true);
+    const ids = Array.from(selected);
+    let errors = 0;
+    for (const id of ids) {
+      try {
+        await deleteVariation.mutateAsync({ id });
+      } catch {
+        errors++;
+      }
+    }
+    invalidate();
+    setSelected(new Set());
+    setConfirmBatchDelete(false);
+    setBatchDeleting(false);
+    if (errors === 0) {
+      toast({ title: `${ids.length} variação(ões) excluída(s)` });
+    } else {
+      toast({ title: `Concluído com ${errors} erro(s)`, variant: "destructive" });
+    }
+  };
 
   const handleDelete = async () => {
     if (!deleteId) return;
@@ -332,6 +356,16 @@ export default function InventoryPage() {
             {hasPermission("qrPrinting") && (
               <Button size="sm" variant="outline" onClick={() => navigate("/labels-batch")} className="gap-1.5">
                 <Tag size={14} /> Imprimir etiquetas
+              </Button>
+            )}
+            {(hasPermission("deleteProduct") || isMaster) && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setConfirmBatchDelete(true)}
+                className="gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+              >
+                <Trash2 size={14} /> Excluir selecionados
               </Button>
             )}
             <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())} className="text-muted-foreground">
@@ -661,6 +695,28 @@ export default function InventoryPage() {
           )}
         </DialogContent>
       </Dialog>
+
+      {/* Batch Delete Confirm Dialog */}
+      <AlertDialog open={confirmBatchDelete} onOpenChange={open => !batchDeleting && setConfirmBatchDelete(open)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Excluir {selected.size} variação(ões)?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Esta ação removerá permanentemente as {selected.size} variações selecionadas. Não pode ser desfeita.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={batchDeleting}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={e => { e.preventDefault(); handleBatchDelete(); }}
+              disabled={batchDeleting}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {batchDeleting ? "Excluindo..." : "Excluir tudo"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Delete Dialog */}
       <AlertDialog open={!!deleteId} onOpenChange={() => setDeleteId(null)}>
