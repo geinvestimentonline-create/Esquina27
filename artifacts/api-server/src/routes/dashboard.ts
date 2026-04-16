@@ -138,6 +138,7 @@ router.get("/dashboard/top-products", requireAuth, async (req, res): Promise<voi
       productCode: p.code,
       productColor: p.color,
       productImageUrl: p.imageUrl ?? null,
+      size: v.size,
       totalSold: Number(m.totalSold),
     };
   }));

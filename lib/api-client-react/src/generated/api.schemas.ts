@@ -301,6 +301,7 @@ export interface TopProduct {
   productColor: string;
   /** @nullable */
   productImageUrl: string | null;
+  size: string;
   totalSold: number;
 }
 

@@ -342,7 +342,9 @@ export default function Dashboard() {
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium truncate">{p.productName}</p>
-                    <p className="text-xs text-muted-foreground">{p.productColor}</p>
+                    <p className="text-xs text-muted-foreground truncate">
+                      {p.productColor}{p.size ? ` · Tam. ${p.size}` : ""}
+                    </p>
                   </div>
                   <span className="text-sm font-bold text-primary">{p.totalSold}</span>
                 </div>
@@ -371,7 +373,9 @@ export default function Dashboard() {
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium truncate">{p.productName}</p>
-                    <p className="text-xs text-muted-foreground">{p.productColor}</p>
+                    <p className="text-xs text-muted-foreground truncate">
+                      {p.productColor}{p.size ? ` · Tam. ${p.size}` : ""}
+                    </p>
                   </div>
                   <span className="text-sm font-bold text-indigo-400">{p.totalSold}</span>
                 </div>
