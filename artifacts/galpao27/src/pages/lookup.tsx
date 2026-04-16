@@ -178,19 +178,20 @@ export default function LookupPage() {
       });
       html5QrcodeRef.current = scanner;
 
-      const scanConfig = { fps: 25, qrbox: { width: 280, height: 130 }, aspectRatio: 1.5 };
-      const onSuccess = (decoded: string) => { stopCamera(); setQuery(decoded); lookup(decoded); };
-      const onError = () => {};
+      await scanner.start(
+        { facingMode: "environment" },
+        { fps: 25, qrbox: { width: 280, height: 130 }, aspectRatio: 1.5 },
+        (decoded: string) => { stopCamera(); setQuery(decoded); lookup(decoded); },
+        () => {}
+      );
 
-      // Try with continuous autofocus (Android Chrome). Falls back on iOS/unsupported browsers.
+      // After starting, try to enable continuous autofocus silently (no error if unsupported)
       try {
-        await scanner.start(
-          { facingMode: "environment", advanced: [{ focusMode: "continuous" }] } as MediaTrackConstraints,
-          scanConfig, onSuccess, onError
-        );
-      } catch {
-        await scanner.start({ facingMode: "environment" }, scanConfig, onSuccess, onError);
-      }
+        const stream = (scanner as unknown as { mediaStream?: MediaStream }).mediaStream;
+        const track = stream?.getVideoTracks?.()?.[0];
+        if (track) await track.applyConstraints({ advanced: [{ focusMode: "continuous" } as MediaTrackConstraintSet] });
+      } catch { /* ignored */ }
+
     } catch {
       toast({ title: "Câmera não disponível", description: "Verifique as permissões do navegador.", variant: "destructive" });
       setScanning(false);
