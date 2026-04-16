@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { flushSync } from "react-dom";
 import { useCreateMovement, getListAllVariationsQueryKey, getGetDashboardSummaryQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Camera, CameraOff, CheckCircle, Package, ScanLine, ArrowDownCircle, ArrowUpCircle } from "lucide-react";
+import { Camera, CameraOff, CheckCircle, Package, ScanLine, ArrowDownCircle, ArrowUpCircle, ScanText, Loader2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,6 +28,9 @@ export default function CameraScanPage() {
   const [scanning, setScanning] = useState(false);
   const [foundVariation, setFoundVariation] = useState<Variation | null>(null);
   const [manualCode, setManualCode] = useState("");
+  const [ocrLoading, setOcrLoading] = useState(false);
+  const [ocrMatches, setOcrMatches] = useState<Variation[]>([]);
+  const [ocrText, setOcrText] = useState("");
   const html5QrcodeRef = useRef<unknown>(null);
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -43,6 +46,7 @@ export default function CameraScanPage() {
       }
       const variation = await res.json();
       setFoundVariation(variation);
+      setOcrMatches([]);
       await stopCamera();
     } catch {
       toast({ title: "Erro ao buscar produto", variant: "destructive" });
@@ -50,6 +54,8 @@ export default function CameraScanPage() {
   };
 
   const startCamera = async () => {
+    setOcrMatches([]);
+    setOcrText("");
     flushSync(() => setScanning(true));
     try {
       const { Html5Qrcode, Html5QrcodeSupportedFormats } = await import("html5-qrcode");
@@ -74,12 +80,12 @@ export default function CameraScanPage() {
         () => {}
       );
 
-      // After starting, try to enable continuous autofocus silently (no error if unsupported)
+      // Try continuous autofocus silently
       try {
         const stream = (scanner as unknown as { mediaStream?: MediaStream }).mediaStream;
         const track = stream?.getVideoTracks?.()?.[0];
         if (track) await track.applyConstraints({ advanced: [{ focusMode: "continuous" } as MediaTrackConstraintSet] });
-      } catch { /* ignored — device doesn't support it */ }
+      } catch { /* ignored */ }
 
     } catch {
       toast({ title: "Erro ao abrir câmera", description: "Verifique as permissões da câmera.", variant: "destructive" });
@@ -100,6 +106,84 @@ export default function CameraScanPage() {
     return () => { stopCamera(); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /** Capture current video frame and send to AI vision OCR */
+  const captureAndRecognize = async () => {
+    const video = document.querySelector<HTMLVideoElement>("#qr-reader video");
+    if (!video) {
+      toast({ title: "Câmera não está ativa", variant: "destructive" });
+      return;
+    }
+
+    setOcrLoading(true);
+    setOcrMatches([]);
+    setOcrText("");
+
+    try {
+      // Draw current frame to canvas and convert to base64
+      const canvas = document.createElement("canvas");
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const ctx = canvas.getContext("2d")!;
+      ctx.drawImage(video, 0, 0);
+      const base64 = canvas.toDataURL("image/jpeg", 0.85).split(",")[1];
+
+      // Send to vision API
+      const ocrRes = await fetch("/api/vision/ocr", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ image: base64 }),
+      });
+
+      if (!ocrRes.ok) {
+        toast({ title: "Erro ao reconhecer texto", variant: "destructive" });
+        return;
+      }
+
+      const { text } = await ocrRes.json() as { text: string };
+
+      if (!text.trim()) {
+        toast({ title: "Nenhum texto reconhecido", description: "Aproxime mais a câmera do produto", variant: "destructive" });
+        return;
+      }
+
+      setOcrText(text.trim());
+
+      // Search variations by product name
+      const searchRes = await fetch(
+        `/api/variations?search=${encodeURIComponent(text.trim())}&limit=20`,
+        { credentials: "include" }
+      );
+
+      if (!searchRes.ok) {
+        toast({ title: "Erro ao buscar produto", variant: "destructive" });
+        return;
+      }
+
+      const data = await searchRes.json() as { items: Variation[] };
+      const matches = data.items ?? [];
+
+      if (matches.length === 0) {
+        toast({ title: `"${text}" não encontrado`, description: "Produto não cadastrado no estoque", variant: "destructive" });
+        return;
+      }
+
+      if (matches.length === 1) {
+        // Single match — auto-select
+        setFoundVariation(matches[0]);
+        setOcrMatches([]);
+        await stopCamera();
+      } else {
+        // Multiple matches — show size picker
+        setOcrMatches(matches);
+      }
+    } catch {
+      toast({ title: "Erro ao processar imagem", variant: "destructive" });
+    } finally {
+      setOcrLoading(false);
+    }
+  };
 
   const handleManualSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -135,7 +219,6 @@ export default function CameraScanPage() {
       {/* Step 1 — Mode + Qty */}
       <Card className="border-card-border">
         <CardContent className="p-4 space-y-4">
-          {/* Entrada / Saída */}
           <div className="grid grid-cols-2 gap-2">
             <button
               onClick={() => setMode("entry")}
@@ -161,45 +244,28 @@ export default function CameraScanPage() {
             </button>
           </div>
 
-          {/* Quantity */}
           <div className="flex items-center gap-3">
             <Label className="text-sm font-medium whitespace-nowrap text-foreground">Quantidade:</Label>
             <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                className="w-8 h-8 p-0 text-lg"
-                onClick={() => setQuantity(q => Math.max(1, q - 1))}
-              >−</Button>
-              <Input
-                type="number"
-                min={1}
-                value={quantity}
-                onChange={e => setQuantity(parseInt(e.target.value) || 1)}
-                className="w-16 text-center"
-              />
-              <Button
-                variant="outline"
-                size="sm"
-                className="w-8 h-8 p-0 text-lg"
-                onClick={() => setQuantity(q => q + 1)}
-              >+</Button>
+              <Button variant="outline" size="sm" className="w-8 h-8 p-0 text-lg" onClick={() => setQuantity(q => Math.max(1, q - 1))}>−</Button>
+              <Input type="number" min={1} value={quantity} onChange={e => setQuantity(parseInt(e.target.value) || 1)} className="w-16 text-center" />
+              <Button variant="outline" size="sm" className="w-8 h-8 p-0 text-lg" onClick={() => setQuantity(q => q + 1)}>+</Button>
             </div>
           </div>
         </CardContent>
       </Card>
 
-      {/* Step 2 — Camera scan button + inline preview */}
+      {/* Step 2 — Camera + OCR */}
       <Card className="border-card-border">
         <CardContent className="p-4 flex flex-col items-center gap-3">
-          {/* Camera preview — compact inline area */}
+          {/* Camera preview */}
           <div
             id="qr-reader"
             className={`w-full rounded-xl overflow-hidden bg-muted ${scanning ? "block" : "hidden"}`}
             style={{ maxHeight: 300 }}
           />
 
-          {/* Camera toggle button */}
+          {/* Primary scan button */}
           {!scanning ? (
             <button
               onClick={startCamera}
@@ -210,9 +276,45 @@ export default function CameraScanPage() {
               <span className="text-xs font-medium">Escanear</span>
             </button>
           ) : (
-            <Button onClick={stopCamera} variant="outline" size="sm" data-testid="button-stop-camera">
-              <CameraOff size={15} className="mr-1" /> Parar câmera
-            </Button>
+            <div className="flex flex-col items-center gap-2 w-full">
+              {/* OCR button — visible while camera is open */}
+              <Button
+                onClick={captureAndRecognize}
+                disabled={ocrLoading}
+                variant="outline"
+                className="w-full border-violet-500/50 text-violet-400 hover:bg-violet-500/10"
+              >
+                {ocrLoading
+                  ? <><Loader2 size={16} className="mr-2 animate-spin" /> Reconhecendo...</>
+                  : <><ScanText size={16} className="mr-2" /> Reconhecer pelo nome da caixa</>
+                }
+              </Button>
+              <Button onClick={stopCamera} variant="ghost" size="sm" data-testid="button-stop-camera" className="text-muted-foreground">
+                <CameraOff size={14} className="mr-1" /> Parar câmera
+              </Button>
+            </div>
+          )}
+
+          {/* OCR result: multiple size options */}
+          {ocrMatches.length > 0 && (
+            <div className="w-full space-y-2">
+              <p className="text-xs text-violet-400 font-medium text-center">
+                Produto reconhecido: <span className="font-bold">{ocrText}</span> — selecione o tamanho:
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                {ocrMatches.map(v => (
+                  <button
+                    key={v.id}
+                    onClick={() => { setFoundVariation(v); setOcrMatches([]); stopCamera(); }}
+                    className="flex flex-col items-start p-3 rounded-lg border border-violet-500/40 bg-violet-500/5 hover:bg-violet-500/15 transition-colors text-left"
+                  >
+                    <span className="font-bold text-foreground text-sm">Tam. {v.size}</span>
+                    <span className="text-xs text-muted-foreground">{v.productColor}</span>
+                    <span className="text-xs text-muted-foreground">Estoque: {v.quantity}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
           )}
         </CardContent>
       </Card>

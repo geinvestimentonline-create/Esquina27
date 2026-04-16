@@ -11,6 +11,7 @@ import skuLinksRouter from "./sku-links";
 import importRouter from "./import";
 import ordersRouter from "./orders";
 import pricingRouter from "./pricing";
+import visionRouter from "./vision";
 
 const router: IRouter = Router();
 
@@ -26,5 +27,6 @@ router.use(movementsRouter);
 router.use(dashboardRouter);
 router.use(historyRouter);
 router.use(skuLinksRouter);
+router.use(visionRouter);
 
 export default router;
