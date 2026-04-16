@@ -7,7 +7,7 @@ import {
   useUploadProductImage,
   useDeleteProductImage,
 } from "@workspace/api-client-react";
-import { useQueryClient, keepPreviousData } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Search, Package, Printer, Trash2, Download, ChevronLeft, ChevronRight,
   QrCode, X, CheckSquare, Square, Tag, Pencil, Camera, ImageOff, Loader2,
@@ -63,8 +63,7 @@ async function resizeImageToBase64(file: File, maxPx = 800): Promise<{ imageData
 }
 
 export default function InventoryPage() {
-  const [searchInput, setSearchInput] = useState("");   // what user is typing
-  const [search, setSearch] = useState("");              // debounced, sent to API
+  const [searchInput, setSearchInput] = useState("");
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [status, setStatus] = useState("all");
   const [noPhoto, setNoPhoto] = useState(false);
@@ -97,12 +96,6 @@ export default function InventoryPage() {
   const queryClient = useQueryClient();
   const [, navigate] = useLocation();
 
-  // Debounce searchInput → search (350ms)
-  useEffect(() => {
-    const t = setTimeout(() => { setSearch(searchInput); setPage(1); }, 350);
-    return () => clearTimeout(t);
-  }, [searchInput]);
-
   // Close suggestions when clicking outside
   useEffect(() => {
     const handler = (e: MouseEvent) => {
@@ -114,34 +107,39 @@ export default function InventoryPage() {
     return () => document.removeEventListener("mousedown", handler);
   }, []);
 
-  const queryParams = {
-    search: search || undefined,
-    status: status !== "all" ? status : undefined,
-    noPhoto: noPhoto || undefined,
-    noExternalSku: noExternalSku || undefined,
-    page,
-    limit,
-  };
-  const { data, isLoading, isFetching } = useListAllVariations(queryParams, {
-    query: { placeholderData: keepPreviousData },
-  });
+  // Fetch ALL variations once — client-side filter/paginate
+  const { data: rawData, isLoading } = useListAllVariations({ limit: 2000, page: 1 });
 
-  // Suggestions query — runs off the live input (not debounced) for fast feel
-  const { data: suggestionsData } = useListAllVariations(
-    { search: searchInput || undefined, limit: 10, page: 1 },
-    { query: { enabled: searchInput.trim().length >= 2 } }
-  );
+  const allItems = useMemo(() => (rawData?.items ?? []) as VariationItem[], [rawData]);
 
-  // Deduplicated suggestions: products by name + code, then individual SKUs
+  // Client-side filter
+  const filteredItems = useMemo(() => {
+    let items = allItems;
+    const q = searchInput.trim().toLowerCase();
+    if (q) {
+      items = items.filter(v =>
+        v.productName.toLowerCase().includes(q) ||
+        v.productCode.toLowerCase().includes(q) ||
+        v.productColor.toLowerCase().includes(q) ||
+        v.sku.toLowerCase().includes(q) ||
+        v.size.toLowerCase().includes(q) ||
+        (v.externalSku?.toLowerCase().includes(q) ?? false)
+      );
+    }
+    if (status !== "all") items = items.filter(v => v.status === status);
+    if (noPhoto) items = items.filter(v => !v.productImageUrl);
+    if (noExternalSku) items = items.filter(v => !v.externalSku);
+    return items;
+  }, [allItems, searchInput, status, noPhoto, noExternalSku]);
+
+  // Suggestions from all items (no extra request)
   const suggestions = useMemo(() => {
-    if (!suggestionsData?.items || searchInput.trim().length < 2) return [];
+    if (searchInput.trim().length < 2) return [];
     const lower = searchInput.trim().toLowerCase();
     const seenProducts = new Set<string>();
     const seenSkus = new Set<string>();
     const result: { type: "product" | "sku"; label: string; sub: string; value: string }[] = [];
-
-    for (const item of suggestionsData.items) {
-      // Product name suggestion
+    for (const item of allItems) {
       const pKey = `${item.productCode}-${item.productColor}`;
       if (!seenProducts.has(pKey) && (
         item.productName.toLowerCase().includes(lower) ||
@@ -151,21 +149,13 @@ export default function InventoryPage() {
         seenProducts.add(pKey);
         result.push({ type: "product", label: item.productName, sub: `${item.productCode} · ${item.productColor}`, value: item.productCode });
       }
-      // SKU suggestion
       if (!seenSkus.has(item.sku) && (item.sku.toLowerCase().includes(lower) || (item.externalSku?.toLowerCase().includes(lower) ?? false))) {
         seenSkus.add(item.sku);
         result.push({ type: "sku", label: item.sku, sub: `${item.productName} · ${item.size}`, value: item.sku });
       }
     }
     return result.slice(0, 7);
-  }, [suggestionsData, searchInput]);
-
-  // Reset to page 1 when current page exceeds total after data changes
-  useEffect(() => {
-    if (data && page > Math.max(1, Math.ceil(data.total / limit))) {
-      setPage(1);
-    }
-  }, [data, page, limit]);
+  }, [allItems, searchInput]);
 
   const deleteVariation = useDeleteVariation();
   const updateProduct = useUpdateProduct();
@@ -227,9 +217,9 @@ export default function InventoryPage() {
     win.document.close();
   };
 
-  type VariationRow = NonNullable<typeof data>["items"][number];
+  type VariationRow = NonNullable<typeof rawData>["items"][number];
   const exportCsv = (items?: VariationRow[]) => {
-    const rows_ = items ?? data?.items;
+    const rows_ = items ?? filteredItems;
     if (!rows_) return;
     const rows = [
       ["SKU", "Código", "Produto", "Cor", "Tamanho", "Quantidade", "Status", "SKU Externo"],
@@ -322,8 +312,11 @@ export default function InventoryPage() {
   };
   const statusLabels: Record<string, string> = { healthy: "Normal", low: "Baixo", zero: "Zerado" };
 
-  const totalPages = data ? Math.ceil(data.total / limit) : 1;
-  const currentItems = (data?.items ?? []) as VariationItem[];
+  const totalPages = Math.max(1, Math.ceil(filteredItems.length / limit));
+  const currentItems = useMemo(() => {
+    const offset = (page - 1) * limit;
+    return filteredItems.slice(offset, offset + limit);
+  }, [filteredItems, page, limit]);
   const allCurrentSelected = currentItems.length > 0 && currentItems.every(v => selected.has(v.id));
 
   function toggleSelectAll() {
@@ -349,8 +342,8 @@ export default function InventoryPage() {
         <div>
           <h1 className="text-2xl font-bold text-foreground">Estoque</h1>
           <p className="text-muted-foreground text-sm flex items-center gap-1.5">
-            {data?.total ?? 0} variações
-            {isFetching && <Loader2 size={12} className="animate-spin opacity-60" />}
+            {isLoading ? "Carregando..." : `${filteredItems.length} variações`}
+            {isLoading && <Loader2 size={12} className="animate-spin opacity-60" />}
           </p>
         </div>
         {hasPermission("csvExport") && (
@@ -372,7 +365,7 @@ export default function InventoryPage() {
                 type="text"
                 placeholder="Buscar por nome, SKU, código, cor..."
                 value={searchInput}
-                onChange={e => { setSearchInput(e.target.value); setShowSuggestions(true); }}
+                onChange={e => { setSearchInput(e.target.value); setShowSuggestions(true); setPage(1); }}
                 onFocus={() => searchInput.trim().length >= 2 && setShowSuggestions(true)}
                 onKeyDown={e => { if (e.key === "Escape") { setShowSuggestions(false); } }}
                 className="pl-9 pr-9"
@@ -381,7 +374,7 @@ export default function InventoryPage() {
               />
               {searchInput && (
                 <button
-                  onClick={() => { setSearchInput(""); setSearch(""); setShowSuggestions(false); setPage(1); }}
+                  onClick={() => { setSearchInput(""); setShowSuggestions(false); setPage(1); }}
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors z-10"
                 >
                   <X size={15} />
@@ -398,7 +391,6 @@ export default function InventoryPage() {
                       onMouseDown={e => {
                         e.preventDefault();
                         setSearchInput(s.value);
-                        setSearch(s.value);
                         setShowSuggestions(false);
                         setPage(1);
                       }}
@@ -693,7 +685,7 @@ export default function InventoryPage() {
         {/* Pagination */}
         <div className="flex items-center justify-between px-4 py-3 border-t border-border">
           <p className="text-sm text-muted-foreground">
-            {data ? `${(page - 1) * limit + 1}–${Math.min(page * limit, data.total)} de ${data.total}` : ""}
+            {filteredItems.length > 0 ? `${(page - 1) * limit + 1}–${Math.min(page * limit, filteredItems.length)} de ${filteredItems.length}` : ""}
           </p>
           <div className="flex gap-1">
             <Button variant="outline" size="sm" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1}>
