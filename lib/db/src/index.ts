@@ -10,7 +10,17 @@ if (!process.env.DATABASE_URL) {
   );
 }
 
-export const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+export const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  // Keep TCP connections alive — prevents SSL reconnect lag after idle periods
+  keepAlive: true,
+  keepAliveInitialDelayMillis: 10000,
+  // Never drop idle connections (avoids cold reconnect timeout in production)
+  idleTimeoutMillis: 0,
+  connectionTimeoutMillis: 10000,
+  max: 10,
+});
+
 export const db = drizzle(pool, { schema });
 
 export * from "./schema";

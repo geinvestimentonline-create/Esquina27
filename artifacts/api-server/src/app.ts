@@ -21,6 +21,10 @@ const pool = new pg.Pool({
   ssl: process.env.DATABASE_URL?.includes("sslmode=require")
     ? { rejectUnauthorized: false }
     : false,
+  keepAlive: true,
+  keepAliveInitialDelayMillis: 10000,
+  idleTimeoutMillis: 0,
+  connectionTimeoutMillis: 10000,
 });
 
 const app: Express = express();

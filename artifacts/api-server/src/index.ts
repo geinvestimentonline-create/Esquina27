@@ -1,6 +1,6 @@
 import app from "./app";
 import { logger } from "./lib/logger";
-import { db, usersTable, userPermissionsTable } from "@workspace/db";
+import { db, pool, usersTable, userPermissionsTable } from "@workspace/db";
 import bcrypt from "bcryptjs";
 
 const rawPort = process.env["PORT"];
@@ -54,8 +54,34 @@ async function ensureDefaultUsers() {
   logger.info("Default users created with strong passwords");
 }
 
+async function warmupDb() {
+  try {
+    const client = await pool.connect();
+    await client.query("SELECT 1");
+    client.release();
+    logger.info("Database pool warmed up");
+  } catch (err) {
+    logger.warn({ err }, "Database warmup failed — will retry on first request");
+  }
+}
+
+function startDbKeepalive() {
+  // Ping the database every 30s to prevent idle connection drops in production
+  setInterval(async () => {
+    try {
+      const client = await pool.connect();
+      await client.query("SELECT 1");
+      client.release();
+    } catch {
+      // silent — pool will reconnect on next real request
+    }
+  }, 30_000);
+}
+
 async function start() {
   await ensureDefaultUsers();
+  await warmupDb();
+  startDbKeepalive();
 
   app.listen(port, (err) => {
     if (err) {
