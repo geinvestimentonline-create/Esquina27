@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useListSkuLinks, useCreateSkuLink, useDeleteSkuLink, useListProducts, useListProductVariations, getListSkuLinksQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Link2, Trash2 } from "lucide-react";
+import { Link2, Trash2, Search, X } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,9 +12,13 @@ import { useToast } from "@/hooks/use-toast";
 
 export default function SkuLinksPage() {
   const [productId, setProductId] = useState("");
+  const [productSearch, setProductSearch] = useState("");
+  const [productLabel, setProductLabel] = useState("");
+  const [showDropdown, setShowDropdown] = useState(false);
   const [variationId, setVariationId] = useState("");
   const [externalSku, setExternalSku] = useState("");
   const [deleteId, setDeleteId] = useState<number | null>(null);
+  const searchRef = useRef<HTMLDivElement>(null);
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
@@ -31,6 +35,31 @@ export default function SkuLinksPage() {
   const selectedVariation = variations?.find(v => String(v.id) === variationId);
   const skuPreview = selectedVariation?.sku || "—";
 
+  const filteredProducts = products?.items.filter(p => {
+    const q = productSearch.toLowerCase();
+    return (
+      p.name.toLowerCase().includes(q) ||
+      p.code.toLowerCase().includes(q) ||
+      p.color.toLowerCase().includes(q)
+    );
+  }) ?? [];
+
+  function selectProduct(id: string, label: string) {
+    setProductId(id);
+    setProductLabel(label);
+    setProductSearch(label);
+    setVariationId("");
+    setShowDropdown(false);
+  }
+
+  function clearProduct() {
+    setProductId("");
+    setProductLabel("");
+    setProductSearch("");
+    setVariationId("");
+    setShowDropdown(false);
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!variationId || !externalSku) {
@@ -44,6 +73,8 @@ export default function SkuLinksPage() {
       setExternalSku("");
       setVariationId("");
       setProductId("");
+      setProductLabel("");
+      setProductSearch("");
     } catch {
       toast({ title: "Erro ao vincular SKU", variant: "destructive" });
     }
@@ -83,18 +114,55 @@ export default function SkuLinksPage() {
               />
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-1.5" ref={searchRef}>
               <Label className="text-sm font-medium">Produto</Label>
-              <Select value={productId} onValueChange={v => { setProductId(v); setVariationId(""); }}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Selecione o produto" />
-                </SelectTrigger>
-                <SelectContent>
-                  {products?.items.map(p => (
-                    <SelectItem key={p.id} value={String(p.id)}>{p.code} — {p.name} ({p.color})</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <div className="relative">
+                <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+                <Input
+                  value={productSearch}
+                  onChange={e => {
+                    setProductSearch(e.target.value);
+                    setProductId("");
+                    setProductLabel("");
+                    setVariationId("");
+                    setShowDropdown(true);
+                  }}
+                  onFocus={() => setShowDropdown(true)}
+                  onBlur={() => setTimeout(() => setShowDropdown(false), 150)}
+                  placeholder="Buscar por nome, código ou cor..."
+                  className="pl-9 pr-9"
+                  autoComplete="off"
+                />
+                {productSearch && (
+                  <button
+                    type="button"
+                    onClick={clearProduct}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+                {showDropdown && productSearch && !productId && (
+                  <div className="absolute z-50 mt-1 w-full rounded-lg border border-border bg-popover shadow-lg max-h-52 overflow-y-auto">
+                    {filteredProducts.length === 0 ? (
+                      <p className="px-3 py-2 text-sm text-muted-foreground">Nenhum produto encontrado</p>
+                    ) : filteredProducts.map(p => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onMouseDown={() => selectProduct(String(p.id), `${p.code} — ${p.name} (${p.color})`)}
+                        className="w-full text-left px-3 py-2 text-sm hover:bg-muted transition-colors"
+                      >
+                        <span className="font-medium text-foreground">{p.name}</span>
+                        <span className="text-muted-foreground ml-2 text-xs">{p.code} · {p.color}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              {productId && (
+                <p className="text-xs text-green-400 mt-1">✓ {productLabel}</p>
+              )}
             </div>
 
             <div className="space-y-1.5">
