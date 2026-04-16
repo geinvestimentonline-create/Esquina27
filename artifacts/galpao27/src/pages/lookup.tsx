@@ -143,7 +143,6 @@ export default function LookupPage() {
   const [nameSearch, setNameSearch] = useState("");
   const [nameResult, setNameResult] = useState<FoundVariation | null>(null);
 
-  const scannerRef = useRef<HTMLDivElement>(null);
   const html5QrcodeRef = useRef<unknown>(null);
   const { toast } = useToast();
 
@@ -158,6 +157,49 @@ export default function LookupPage() {
     { search: nameSearch || undefined, limit: 50, page: 1 },
     { query: { enabled: mode === "name" && nameSearch.trim().length >= 2 } }
   );
+
+  // Start camera AFTER the DOM div is visible (scanning===true triggers re-render first)
+  useEffect(() => {
+    if (!scanning) return;
+
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const { Html5Qrcode } = await import("html5-qrcode");
+        if (cancelled) return;
+        const scanner = new Html5Qrcode("lookup-qr-reader");
+        html5QrcodeRef.current = scanner;
+        await scanner.start(
+          { facingMode: "environment" },
+          { fps: 10, qrbox: { width: 250, height: 250 } },
+          (decoded: string) => {
+            doStopCamera();
+            setQuery(decoded);
+            setScanning(false);
+            lookupCode(decoded);
+          },
+          () => {}
+        );
+      } catch {
+        if (!cancelled) {
+          toast({ title: "Câmera não disponível", description: "Verifique as permissões do navegador.", variant: "destructive" });
+          setScanning(false);
+        }
+      }
+    })();
+
+    return () => { cancelled = true; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scanning]);
+
+  async function doStopCamera() {
+    const scanner = html5QrcodeRef.current as { stop: () => Promise<void>; clear: () => void } | null;
+    if (scanner) {
+      try { await scanner.stop(); scanner.clear(); } catch {}
+      html5QrcodeRef.current = null;
+    }
+  }
 
   async function lookup(code: string) {
     if (!code.trim()) return;
@@ -175,34 +217,12 @@ export default function LookupPage() {
     }
   }
 
-  async function startCamera() {
-    try {
-      const { Html5Qrcode } = await import("html5-qrcode");
-      const scanner = new Html5Qrcode("lookup-qr-reader");
-      html5QrcodeRef.current = scanner;
-      setScanning(true);
-      await scanner.start(
-        { facingMode: "environment" },
-        { fps: 10, qrbox: { width: 250, height: 250 } },
-        (decoded) => {
-          stopCamera();
-          setQuery(decoded);
-          lookup(decoded);
-        },
-        () => {}
-      );
-    } catch {
-      toast({ title: "Câmera não disponível", variant: "destructive" });
-      setScanning(false);
-    }
+  function lookupCode(code: string) {
+    lookup(code);
   }
 
-  async function stopCamera() {
-    const scanner = html5QrcodeRef.current as { stop: () => Promise<void>; clear: () => void } | null;
-    if (scanner) {
-      try { await scanner.stop(); scanner.clear(); } catch {}
-      html5QrcodeRef.current = null;
-    }
+  function stopCamera() {
+    doStopCamera();
     setScanning(false);
   }
 
@@ -269,7 +289,7 @@ export default function LookupPage() {
             </Button>
           </div>
 
-          <div ref={scannerRef} className={scanning ? "block" : "hidden"}>
+          <div className={scanning ? "block" : "hidden"}>
             <div id="lookup-qr-reader" className="w-full rounded-xl overflow-hidden border border-border" />
             <Button variant="outline" size="sm" onClick={stopCamera} className="mt-2 w-full">
               Cancelar câmera
