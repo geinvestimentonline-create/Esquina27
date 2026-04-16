@@ -27,77 +27,81 @@ async function formatVariation(v: typeof productVariationsTable.$inferSelect, pr
     productName: product.name,
     productColor: product.color,
     productImageUrl: product.imageUrl ?? null,
-    createdAt: v.createdAt.toISOString(),
-    updatedAt: v.updatedAt.toISOString(),
+    createdAt: v.createdAt instanceof Date ? v.createdAt.toISOString() : String(v.createdAt ?? ""),
+    updatedAt: v.updatedAt instanceof Date ? v.updatedAt.toISOString() : String(v.updatedAt ?? ""),
   };
 }
 
-router.get("/variations", requireAuth, async (req, res): Promise<void> => {
-  const query = ListAllVariationsQueryParams.safeParse(req.query);
-  const page = query.success ? (query.data.page ?? 1) : 1;
-  const limit = query.success ? Math.max(1, query.data.limit ?? 25) : 25;
-  const search = query.success ? (query.data.search ?? "") : "";
-  const statusFilter = query.success ? (query.data.status ?? "") : "";
-  const noPhoto = query.success ? (query.data.noPhoto ?? false) : false;
-  const noExternalSku = query.success ? (query.data.noExternalSku ?? false) : false;
-  const offset = (Math.max(1, page) - 1) * limit;
+router.get("/variations", requireAuth, async (req, res, next): Promise<void> => {
+  try {
+    const query = ListAllVariationsQueryParams.safeParse(req.query);
+    const page = query.success ? (query.data.page ?? 1) : 1;
+    const limit = query.success ? Math.max(1, query.data.limit ?? 25) : 25;
+    const search = query.success ? (query.data.search ?? "") : "";
+    const statusFilter = query.success ? (query.data.status ?? "") : "";
+    const noPhoto = query.success ? (query.data.noPhoto ?? false) : false;
+    const noExternalSku = query.success ? (query.data.noExternalSku ?? false) : false;
+    const offset = (Math.max(1, page) - 1) * limit;
 
-  // Build WHERE conditions
-  const conditions: ReturnType<typeof eq>[] = [];
+    // Build WHERE conditions
+    const conditions: ReturnType<typeof eq>[] = [];
 
-  if (search) {
-    const pat = `%${search}%`;
-    conditions.push(
-      or(
-        ilike(productsTable.code, pat),
-        ilike(productsTable.name, pat),
-        ilike(productsTable.color, pat),
-        ilike(productVariationsTable.sku, pat),
-        ilike(productVariationsTable.size, pat),
-        ilike(productVariationsTable.externalSku, pat),
-      ) as ReturnType<typeof eq>
-    );
+    if (search) {
+      const pat = `%${search}%`;
+      conditions.push(
+        or(
+          ilike(productsTable.code, pat),
+          ilike(productsTable.name, pat),
+          ilike(productsTable.color, pat),
+          ilike(productVariationsTable.sku, pat),
+          ilike(productVariationsTable.size, pat),
+          ilike(productVariationsTable.externalSku, pat),
+        ) as ReturnType<typeof eq>
+      );
+    }
+
+    if (statusFilter === "zero") {
+      conditions.push(sql`${productVariationsTable.quantity} = 0` as unknown as ReturnType<typeof eq>);
+    } else if (statusFilter === "low") {
+      conditions.push(sql`${productVariationsTable.quantity} > 0 AND ${productVariationsTable.quantity} < ${productsTable.lowStockThreshold}` as unknown as ReturnType<typeof eq>);
+    } else if (statusFilter === "healthy") {
+      conditions.push(sql`${productVariationsTable.quantity} >= ${productsTable.lowStockThreshold}` as unknown as ReturnType<typeof eq>);
+    }
+
+    if (noPhoto) {
+      conditions.push(isNull(productsTable.imageUrl) as unknown as ReturnType<typeof eq>);
+    }
+
+    if (noExternalSku) {
+      conditions.push(isNull(productVariationsTable.externalSku) as unknown as ReturnType<typeof eq>);
+    }
+
+    const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+
+    // Count total matching
+    const [countRow] = await db
+      .select({ total: count() })
+      .from(productVariationsTable)
+      .innerJoin(productsTable, eq(productVariationsTable.productId, productsTable.id))
+      .where(whereClause);
+
+    const total = countRow?.total ?? 0;
+
+    // Fetch paginated rows
+    const rows = await db
+      .select({ variation: productVariationsTable, product: productsTable })
+      .from(productVariationsTable)
+      .innerJoin(productsTable, eq(productVariationsTable.productId, productsTable.id))
+      .where(whereClause)
+      .orderBy(desc(productVariationsTable.createdAt))
+      .limit(limit)
+      .offset(offset);
+
+    const items = await Promise.all(rows.map(r => formatVariation(r.variation, r.product)));
+    res.json({ items, total, page, limit });
+  } catch (err) {
+    next(err);
   }
-
-  if (statusFilter === "zero") {
-    conditions.push(sql`${productVariationsTable.quantity} = 0` as unknown as ReturnType<typeof eq>);
-  } else if (statusFilter === "low") {
-    conditions.push(sql`${productVariationsTable.quantity} > 0 AND ${productVariationsTable.quantity} < ${productsTable.lowStockThreshold}` as unknown as ReturnType<typeof eq>);
-  } else if (statusFilter === "healthy") {
-    conditions.push(sql`${productVariationsTable.quantity} >= ${productsTable.lowStockThreshold}` as unknown as ReturnType<typeof eq>);
-  }
-
-  if (noPhoto) {
-    conditions.push(isNull(productsTable.imageUrl) as unknown as ReturnType<typeof eq>);
-  }
-
-  if (noExternalSku) {
-    conditions.push(isNull(productVariationsTable.externalSku) as unknown as ReturnType<typeof eq>);
-  }
-
-  const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
-
-  // Count total matching
-  const [countRow] = await db
-    .select({ total: count() })
-    .from(productVariationsTable)
-    .innerJoin(productsTable, eq(productVariationsTable.productId, productsTable.id))
-    .where(whereClause);
-
-  const total = countRow?.total ?? 0;
-
-  // Fetch paginated rows
-  const rows = await db
-    .select({ variation: productVariationsTable, product: productsTable })
-    .from(productVariationsTable)
-    .innerJoin(productsTable, eq(productVariationsTable.productId, productsTable.id))
-    .where(whereClause)
-    .orderBy(desc(productVariationsTable.createdAt))
-    .limit(limit)
-    .offset(offset);
-
-  const items = await Promise.all(rows.map(r => formatVariation(r.variation, r.product)));
-  res.json({ items, total, page, limit });
 });
 
 router.get("/variations/scan", requireAuth, async (req, res): Promise<void> => {
