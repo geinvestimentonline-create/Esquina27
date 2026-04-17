@@ -2,7 +2,12 @@ import { useState, useEffect, useRef } from "react";
 import { flushSync } from "react-dom";
 import { useCreateMovement, getListAllVariationsQueryKey, getGetDashboardSummaryQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Camera, CameraOff, CheckCircle, Package, ScanLine, ArrowDownCircle, ArrowUpCircle, ScanText, Loader2 } from "lucide-react";
+import { useAuth } from "@/contexts/AuthContext";
+import {
+  Camera, CameraOff, CheckCircle, Package, ScanLine,
+  ArrowDownCircle, ArrowUpCircle, ScanText, Loader2,
+  AlertCircle, Search,
+} from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,42 +28,88 @@ interface Variation {
 }
 
 export default function CameraScanPage() {
+  const { user } = useAuth();
   const [mode, setMode] = useState<Mode>("exit");
   const [quantity, setQuantity] = useState(1);
   const [scanning, setScanning] = useState(false);
-  const [foundVariation, setFoundVariation] = useState<Variation | null>(null);
+
+  // Variation found but waiting for user confirmation
+  const [pendingVariation, setPendingVariation] = useState<Variation | null>(null);
+
   const [manualCode, setManualCode] = useState("");
+  const [searchLoading, setSearchLoading] = useState(false);
+
+  // Multiple matches — picker
+  const [searchMatches, setSearchMatches] = useState<Variation[]>([]);
+  const [searchLabel, setSearchLabel] = useState("");
+
+  // OCR state
   const [ocrLoading, setOcrLoading] = useState(false);
-  const [ocrMatches, setOcrMatches] = useState<Variation[]>([]);
-  const [ocrText, setOcrText] = useState("");
+
   const html5QrcodeRef = useRef<unknown>(null);
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const createMovement = useCreateMovement();
 
-  const lookupCode = async (code: string) => {
+  const firstName = user?.name?.split(" ")[0] ?? "Você";
+
+  /** Select a variation — always goes through confirmation step */
+  const selectVariation = (v: Variation) => {
+    setPendingVariation(v);
+    setSearchMatches([]);
+  };
+
+  /** Try barcode/SKU first, then fall back to product name search */
+  const smartLookup = async (query: string) => {
+    setSearchLoading(true);
+    setSearchMatches([]);
+    setSearchLabel("");
     try {
-      const res = await fetch(`/api/variations/scan?code=${encodeURIComponent(code)}`, { credentials: "include" });
-      if (!res.ok) {
-        toast({ title: "Produto não encontrado", description: `Código: ${code}`, variant: "destructive" });
-        setFoundVariation(null);
+      // 1. Try exact code/barcode/SKU lookup
+      const codeRes = await fetch(`/api/variations/scan?code=${encodeURIComponent(query)}`, { credentials: "include" });
+      if (codeRes.ok) {
+        const v = await codeRes.json() as Variation;
+        selectVariation(v);
+        await stopCamera();
         return;
       }
-      const variation = await res.json();
-      setFoundVariation(variation);
-      setOcrMatches([]);
+
+      // 2. Fall back to product name search
+      const nameRes = await fetch(`/api/variations?search=${encodeURIComponent(query)}&limit=30`, { credentials: "include" });
+      if (!nameRes.ok) {
+        toast({ title: "Erro ao buscar produto", variant: "destructive" });
+        return;
+      }
+      const data = await nameRes.json() as { items: Variation[] };
+      const matches = data.items ?? [];
+
+      if (matches.length === 0) {
+        toast({ title: "Produto não encontrado", description: `Nenhum resultado para "${query}"`, variant: "destructive" });
+        return;
+      }
+
+      if (matches.length === 1) {
+        selectVariation(matches[0]);
+        await stopCamera();
+        return;
+      }
+
+      // Multiple matches — show picker
+      setSearchMatches(matches);
+      setSearchLabel(query);
       await stopCamera();
     } catch {
       toast({ title: "Erro ao buscar produto", variant: "destructive" });
+    } finally {
+      setSearchLoading(false);
     }
   };
 
   const startCamera = async () => {
-    setOcrMatches([]);
-    setOcrText("");
+    setSearchMatches([]);
+    setSearchLabel("");
     flushSync(() => setScanning(true));
 
-    // Verify element is in the DOM and visible before initializing
     const container = document.getElementById("qr-reader");
     if (!container) {
       toast({ title: "Erro interno", description: "Container da câmera não encontrado.", variant: "destructive" });
@@ -85,11 +136,10 @@ export default function CameraScanPage() {
       await scanner.start(
         { facingMode: "environment" },
         { fps: 25, qrbox: { width: 280, height: 130 }, aspectRatio: 1.5 },
-        async (decodedText: string) => { await lookupCode(decodedText); },
+        async (decodedText: string) => { await smartLookup(decodedText); },
         () => {}
       );
 
-      // Try continuous autofocus silently
       try {
         const stream = (scanner as unknown as { mediaStream?: MediaStream }).mediaStream;
         const track = stream?.getVideoTracks?.()?.[0];
@@ -116,7 +166,7 @@ export default function CameraScanPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  /** Capture current video frame and send to AI vision OCR */
+  /** Capture video frame → send to AI vision OCR → search by name */
   const captureAndRecognize = async () => {
     const video = document.querySelector<HTMLVideoElement>("#qr-reader video");
     if (!video) {
@@ -125,19 +175,15 @@ export default function CameraScanPage() {
     }
 
     setOcrLoading(true);
-    setOcrMatches([]);
-    setOcrText("");
+    setSearchMatches([]);
 
     try {
-      // Draw current frame to canvas and convert to base64
       const canvas = document.createElement("canvas");
       canvas.width = video.videoWidth;
       canvas.height = video.videoHeight;
-      const ctx = canvas.getContext("2d")!;
-      ctx.drawImage(video, 0, 0);
+      canvas.getContext("2d")!.drawImage(video, 0, 0);
       const base64 = canvas.toDataURL("image/jpeg", 0.85).split(",")[1];
 
-      // Send to vision API
       const ocrRes = await fetch("/api/vision/ocr", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -145,11 +191,7 @@ export default function CameraScanPage() {
         body: JSON.stringify({ image: base64 }),
       });
 
-      if (!ocrRes.ok) {
-        toast({ title: "Erro ao reconhecer texto", variant: "destructive" });
-        return;
-      }
-
+      if (!ocrRes.ok) { toast({ title: "Erro ao reconhecer texto", variant: "destructive" }); return; }
       const { text } = await ocrRes.json() as { text: string };
 
       if (!text.trim()) {
@@ -157,36 +199,7 @@ export default function CameraScanPage() {
         return;
       }
 
-      setOcrText(text.trim());
-
-      // Search variations by product name
-      const searchRes = await fetch(
-        `/api/variations?search=${encodeURIComponent(text.trim())}&limit=20`,
-        { credentials: "include" }
-      );
-
-      if (!searchRes.ok) {
-        toast({ title: "Erro ao buscar produto", variant: "destructive" });
-        return;
-      }
-
-      const data = await searchRes.json() as { items: Variation[] };
-      const matches = data.items ?? [];
-
-      if (matches.length === 0) {
-        toast({ title: `"${text}" não encontrado`, description: "Produto não cadastrado no estoque", variant: "destructive" });
-        return;
-      }
-
-      if (matches.length === 1) {
-        // Single match — auto-select
-        setFoundVariation(matches[0]);
-        setOcrMatches([]);
-        await stopCamera();
-      } else {
-        // Multiple matches — show size picker
-        setOcrMatches(matches);
-      }
+      await smartLookup(text.trim());
     } catch {
       toast({ title: "Erro ao processar imagem", variant: "destructive" });
     } finally {
@@ -196,24 +209,34 @@ export default function CameraScanPage() {
 
   const handleManualSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    if (manualCode.trim()) lookupCode(manualCode.trim());
+    if (manualCode.trim()) smartLookup(manualCode.trim());
   };
 
   const handleConfirm = async () => {
-    if (!foundVariation) return;
+    if (!pendingVariation) return;
     try {
       await createMovement.mutateAsync({
-        data: { variationId: foundVariation.id, type: mode, quantity, note: `Scanner câmera — ${mode === "entry" ? "Entrada" : "Saída"}` }
+        data: {
+          variationId: pendingVariation.id,
+          type: mode,
+          quantity,
+          note: `Scanner câmera — ${mode === "entry" ? "Entrada" : "Saída"} (${firstName})`,
+        }
       });
-      toast({ title: "Movimentação registrada!" });
+      toast({ title: "Movimentação registrada!", description: `${firstName}, ${mode === "entry" ? "entrada" : "saída"} confirmada com sucesso.` });
       queryClient.invalidateQueries({ queryKey: getListAllVariationsQueryKey() });
       queryClient.invalidateQueries({ queryKey: getGetDashboardSummaryQueryKey() });
-      setFoundVariation(null);
+      setPendingVariation(null);
       setManualCode("");
     } catch (err: unknown) {
       const msg = (err as { data?: { error?: string } })?.data?.error || "Erro ao registrar";
       toast({ title: "Erro", description: msg, variant: "destructive" });
     }
+  };
+
+  const handleCancel = () => {
+    setPendingVariation(null);
+    setManualCode("");
   };
 
   return (
@@ -264,22 +287,15 @@ export default function CameraScanPage() {
         </CardContent>
       </Card>
 
-      {/* Step 2 — Camera + OCR */}
+      {/* Step 2 — Camera */}
       <Card className="border-card-border">
         <CardContent className="p-4 flex flex-col items-center gap-3">
-          {/* Camera preview — always mounted, shown/hidden via inline style */}
           <div
             id="qr-reader"
             className="w-full rounded-xl bg-muted"
-            style={{
-              display: scanning ? "block" : "none",
-              minHeight: scanning ? 220 : 0,
-              maxHeight: 340,
-              overflow: "hidden",
-            }}
+            style={{ display: scanning ? "block" : "none", minHeight: scanning ? 220 : 0, maxHeight: 340, overflow: "hidden" }}
           />
 
-          {/* Primary scan button */}
           {!scanning ? (
             <button
               onClick={startCamera}
@@ -291,7 +307,6 @@ export default function CameraScanPage() {
             </button>
           ) : (
             <div className="flex flex-col items-center gap-2 w-full">
-              {/* OCR button — visible while camera is open */}
               <Button
                 onClick={captureAndRecognize}
                 disabled={ocrLoading}
@@ -308,82 +323,112 @@ export default function CameraScanPage() {
               </Button>
             </div>
           )}
-
-          {/* OCR result: multiple size options */}
-          {ocrMatches.length > 0 && (
-            <div className="w-full space-y-2">
-              <p className="text-xs text-violet-400 font-medium text-center">
-                Produto reconhecido: <span className="font-bold">{ocrText}</span> — selecione o tamanho:
-              </p>
-              <div className="grid grid-cols-2 gap-2">
-                {ocrMatches.map(v => (
-                  <button
-                    key={v.id}
-                    onClick={() => { setFoundVariation(v); setOcrMatches([]); stopCamera(); }}
-                    className="flex flex-col items-start p-3 rounded-lg border border-violet-500/40 bg-violet-500/5 hover:bg-violet-500/15 transition-colors text-left"
-                  >
-                    <span className="font-bold text-foreground text-sm">Tam. {v.size}</span>
-                    <span className="text-xs text-muted-foreground">{v.productColor}</span>
-                    <span className="text-xs text-muted-foreground">Estoque: {v.quantity}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
         </CardContent>
       </Card>
 
-      {/* Manual fallback */}
+      {/* Manual search — code, SKU or product name */}
       <Card className="border-card-border">
         <CardContent className="p-3">
           <form onSubmit={handleManualSearch} className="flex gap-2">
-            <Input
-              value={manualCode}
-              onChange={e => setManualCode(e.target.value)}
-              placeholder="Ou digite o SKU / código"
-              className="flex-1 text-sm"
-            />
-            <Button type="submit" variant="outline" size="sm">Buscar</Button>
+            <div className="relative flex-1">
+              <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={manualCode}
+                onChange={e => setManualCode(e.target.value)}
+                placeholder="SKU, código de barras ou nome do produto…"
+                className="pl-8 text-sm"
+              />
+            </div>
+            <Button type="submit" variant="outline" size="sm" disabled={searchLoading}>
+              {searchLoading ? <Loader2 size={14} className="animate-spin" /> : "Buscar"}
+            </Button>
           </form>
+          <p className="text-[10px] text-muted-foreground mt-1.5 pl-1">
+            Busca por código, SKU ou nome do produto (ex: "fruteira")
+          </p>
         </CardContent>
       </Card>
 
-      {/* Result */}
-      {foundVariation && (
+      {/* Picker — multiple matches from name/OCR search */}
+      {searchMatches.length > 0 && (
+        <Card className="border-card-border border-indigo-500/30">
+          <CardContent className="p-4 space-y-3">
+            <p className="text-sm font-semibold text-foreground">
+              {searchMatches.length} variações encontradas para <span className="text-indigo-400">"{searchLabel}"</span> — selecione o tamanho:
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              {searchMatches.map(v => (
+                <button
+                  key={v.id}
+                  onClick={() => selectVariation(v)}
+                  className="flex flex-col items-start p-3 rounded-lg border border-indigo-500/30 bg-indigo-500/5 hover:bg-indigo-500/15 transition-colors text-left"
+                >
+                  <span className="font-bold text-foreground text-sm truncate w-full">{v.productName}</span>
+                  <span className="text-xs text-muted-foreground">{v.productColor}</span>
+                  <span className="text-xs font-semibold text-indigo-300">Tam. {v.size}</span>
+                  <span className="text-xs text-muted-foreground">Estoque: {v.quantity}</span>
+                </button>
+              ))}
+            </div>
+            <Button variant="ghost" size="sm" className="w-full text-muted-foreground" onClick={() => setSearchMatches([])}>
+              Cancelar
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Confirmation dialog */}
+      {pendingVariation && (
         <Card className={`border-2 ${mode === "entry" ? "border-green-500/60" : "border-red-500/60"}`}>
           <CardContent className="p-4 space-y-4">
+
+            {/* Personalized confirmation prompt */}
+            <div className="flex items-start gap-2 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3 py-2.5">
+              <AlertCircle size={16} className="text-amber-400 shrink-0 mt-0.5" />
+              <p className="text-sm text-amber-200 leading-snug">
+                <span className="font-bold">{firstName}</span>, o item abaixo está correto?{" "}
+                <span className="text-amber-300/70 text-xs">Confirme antes de registrar a {mode === "entry" ? "entrada" : "saída"}.</span>
+              </p>
+            </div>
+
+            {/* Product details */}
             <div className="flex items-start gap-3">
               <div className="w-14 h-14 rounded-lg bg-muted flex-shrink-0 overflow-hidden">
-                {foundVariation.productImageUrl ? (
-                  <img src={foundVariation.productImageUrl} alt="" className="w-full h-full object-cover" />
+                {pendingVariation.productImageUrl ? (
+                  <img src={pendingVariation.productImageUrl} alt="" className="w-full h-full object-cover" />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center">
                     <Package size={20} className="text-muted-foreground" />
                   </div>
                 )}
               </div>
-              <div>
-                <p className="font-bold text-foreground">{foundVariation.productName}</p>
-                <p className="text-sm text-muted-foreground">{foundVariation.productColor} — Tam. {foundVariation.size}</p>
-                <p className="text-xs font-mono text-muted-foreground">{foundVariation.sku}</p>
+              <div className="flex-1 min-w-0">
+                <p className="font-bold text-foreground text-base">{pendingVariation.productName}</p>
+                <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-1">
+                  <span className="text-xs text-muted-foreground">Cor: <span className="text-foreground font-medium">{pendingVariation.productColor}</span></span>
+                  <span className="text-xs text-muted-foreground">Tamanho: <span className="text-foreground font-medium">{pendingVariation.size}</span></span>
+                </div>
+                <p className="text-xs font-mono text-muted-foreground mt-0.5">{pendingVariation.sku}</p>
               </div>
             </div>
 
+            {/* Stock projection */}
             <div className="grid grid-cols-2 gap-3 bg-muted rounded-lg p-3 text-center">
               <div>
                 <p className="text-xs text-muted-foreground">Estoque atual</p>
-                <p className="text-2xl font-bold text-foreground">{foundVariation.quantity}</p>
+                <p className="text-2xl font-bold text-foreground">{pendingVariation.quantity}</p>
               </div>
               <div>
                 <p className="text-xs text-muted-foreground">Após movimentação</p>
                 <p className={`text-2xl font-bold ${mode === "entry" ? "text-green-400" : "text-red-400"}`}>
                   {mode === "entry"
-                    ? foundVariation.quantity + quantity
-                    : Math.max(0, foundVariation.quantity - quantity)}
+                    ? pendingVariation.quantity + quantity
+                    : Math.max(0, pendingVariation.quantity - quantity)}
                 </p>
               </div>
             </div>
 
+            {/* Actions */}
             <div className="flex gap-2">
               <Button
                 onClick={handleConfirm}
@@ -391,13 +436,10 @@ export default function CameraScanPage() {
                 className={`flex-1 ${mode === "entry" ? "bg-green-600 hover:bg-green-700" : "bg-red-600 hover:bg-red-700"}`}
               >
                 <CheckCircle size={16} className="mr-2" />
-                {createMovement.isPending ? "Salvando..." : `Confirmar ${mode === "entry" ? "Entrada" : "Saída"}`}
+                {createMovement.isPending ? "Salvando..." : `Sim, confirmar ${mode === "entry" ? "Entrada" : "Saída"}`}
               </Button>
-              <Button
-                variant="outline"
-                onClick={() => { setFoundVariation(null); setManualCode(""); }}
-              >
-                Cancelar
+              <Button variant="outline" onClick={handleCancel}>
+                Não, voltar
               </Button>
             </div>
           </CardContent>
