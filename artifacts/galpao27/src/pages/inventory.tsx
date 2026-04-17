@@ -1,7 +1,7 @@
 import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { QRCodeSVG as QRCode } from "qrcode.react";
-import { Pencil, Trash2, Check, X, Search, Package, ChevronDown, ChevronUp, ImageOff, Printer, ChevronsUpDown, Camera, Loader2 } from "lucide-react";
+import { Pencil, Trash2, Check, X, Search, Package, ChevronDown, ChevronUp, ImageOff, Printer, ChevronsUpDown, Camera, Loader2, Copy, CheckSquare, Square, PrinterCheck } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
@@ -365,6 +365,13 @@ export default function InventoryPage() {
   const [editing, setEditing] = useState<Variation | null>(null);
   const [collapsed, setCollapsed] = useState<Set<number>>(new Set());
 
+  // Multi-select
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+
+  // Duplication loading
+  const [duplicating, setDuplicating] = useState<number | null>(null);
+
   const { data, isLoading, isError } = useQuery({
     queryKey: ["inventory-v2"],
     queryFn: async (): Promise<Variation[]> => {
@@ -412,6 +419,106 @@ export default function InventoryPage() {
 
   async function handlePrintGroup(variations: Variation[]) {
     await printLabels(variations, labelSize as PrintLabelSize);
+  }
+
+  // ── Multi-select ────────────────────────────────────────────────────────────
+  function toggleSelectMode() {
+    setSelectMode(v => !v);
+    setSelectedIds(new Set());
+  }
+
+  function toggleSelect(productId: number) {
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(productId)) next.delete(productId);
+      else next.add(productId);
+      return next;
+    });
+  }
+
+  function selectAll() {
+    if (selectedIds.size === filtered.length) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(filtered.map(g => g.productId)));
+    }
+  }
+
+  async function handleBulkPrint() {
+    const allVariations = filtered
+      .filter(g => selectedIds.has(g.productId))
+      .flatMap(g => g.variations);
+    if (allVariations.length === 0) return;
+    await printLabels(allVariations, labelSize as PrintLabelSize);
+  }
+
+  async function handleBulkDelete() {
+    if (!confirm(`Excluir ${selectedIds.size} produto(s) e todas as suas variações? Essa ação não pode ser desfeita.`)) return;
+    const ids = Array.from(selectedIds);
+    try {
+      await Promise.all(ids.map(id =>
+        fetch(`/api/products/${id}`, { method: "DELETE", credentials: "include" })
+      ));
+      qc.invalidateQueries({ queryKey: ["inventory-v2"] });
+      setSelectedIds(new Set());
+      setSelectMode(false);
+      toast({ title: `${ids.length} produto(s) excluído(s)` });
+    } catch {
+      toast({ title: "Erro ao excluir produtos", variant: "destructive" });
+    }
+  }
+
+  // ── Duplicate ────────────────────────────────────────────────────────────────
+  async function handleDuplicate(group: ProductGroup) {
+    setDuplicating(group.productId);
+    try {
+      // 1. Create new product with a modified code to avoid SKU conflicts
+      const newCode = `${group.productCode}CP`;
+      const prodRes = await fetch("/api/products", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          name: group.productName,
+          code: newCode,
+          color: group.productColor,
+        }),
+      });
+      if (!prodRes.ok) {
+        const err = await prodRes.json().catch(() => ({})) as { error?: string };
+        throw new Error(err.error ?? "Erro ao duplicar produto");
+      }
+      const newProduct = await prodRes.json() as { id: number };
+
+      // 2. Copy photo if present
+      if (group.productImageUrl && group.productImageUrl.startsWith("data:")) {
+        const [header, data] = group.productImageUrl.split(",");
+        const mimeType = header.split(":")[1].split(";")[0];
+        await fetch(`/api/products/${newProduct.id}/image`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ imageData: data, mimeType }),
+        });
+      }
+
+      // 3. Create variations (same sizes, quantity = 0)
+      await Promise.all(group.variations.map(v =>
+        fetch(`/api/products/${newProduct.id}/variations`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ size: v.size, quantity: 0 }),
+        })
+      ));
+
+      qc.invalidateQueries({ queryKey: ["inventory-v2"] });
+      toast({ title: "Produto duplicado!", description: `Código novo: ${newCode}` });
+    } catch (err: unknown) {
+      toast({ title: "Erro ao duplicar", description: (err as Error).message, variant: "destructive" });
+    } finally {
+      setDuplicating(null);
+    }
   }
 
   const groups = useMemo<ProductGroup[]>(() => {
@@ -499,6 +606,17 @@ export default function InventoryPage() {
               {allCollapsed ? "Expandir todos" : "Recolher todos"}
             </button>
           )}
+          <button
+            onClick={toggleSelectMode}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-all ${
+              selectMode
+                ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
+                : "bg-card text-muted-foreground border-border hover:border-indigo-500/60 hover:text-foreground"
+            }`}
+          >
+            {selectMode ? <CheckSquare size={13} /> : <Square size={13} />}
+            {selectMode ? "Cancelar seleção" : "Selecionar"}
+          </button>
           <span className="text-xs text-muted-foreground font-medium">Etiqueta:</span>
           {(["60x40", "50x25"] as LabelSize[]).map(s => (
             <button
@@ -547,22 +665,58 @@ export default function InventoryPage() {
         </div>
       )}
 
+      {/* Select-all bar — only shown in select mode */}
+      {selectMode && filtered.length > 0 && (
+        <div className="flex items-center gap-3 px-4 py-2.5 rounded-xl bg-indigo-500/10 border border-indigo-500/30">
+          <button
+            onClick={selectAll}
+            className="flex items-center gap-2 text-sm font-semibold text-indigo-300 hover:text-indigo-100 transition-colors"
+          >
+            {selectedIds.size === filtered.length
+              ? <CheckSquare size={16} />
+              : <Square size={16} />}
+            {selectedIds.size === filtered.length ? "Desmarcar todos" : "Selecionar todos"}
+          </button>
+          <span className="text-xs text-indigo-400 ml-auto">
+            {selectedIds.size} de {filtered.length} selecionado(s)
+          </span>
+        </div>
+      )}
+
       <div className="space-y-3">
         {filtered.map(group => {
           const isOpen = !collapsed.has(group.productId);
           const totalQty = group.variations.reduce((s, v) => s + v.quantity, 0);
           const hasZero = group.variations.some(v => v.status === "zero");
           const hasLow = !hasZero && group.variations.some(v => v.status === "low");
+          const isSelected = selectedIds.has(group.productId);
+          const isDuplicating = duplicating === group.productId;
 
           return (
             <div
               key={group.productId}
-              className="border border-border rounded-2xl overflow-hidden bg-card shadow-sm"
+              className={`border rounded-2xl overflow-hidden bg-card shadow-sm transition-all ${
+                isSelected ? "border-indigo-500 ring-1 ring-indigo-500/30" : "border-border"
+              }`}
             >
               <div className="flex items-center gap-3 p-4">
+                {/* Checkbox — only in select mode */}
+                {selectMode && (
+                  <button
+                    onClick={() => toggleSelect(group.productId)}
+                    className={`flex-shrink-0 w-6 h-6 rounded-md border-2 flex items-center justify-center transition-colors ${
+                      isSelected
+                        ? "bg-indigo-600 border-indigo-600 text-white"
+                        : "border-border hover:border-indigo-500"
+                    }`}
+                  >
+                    {isSelected && <Check size={13} />}
+                  </button>
+                )}
+
                 <button
                   className="flex items-center gap-3 flex-1 text-left hover:opacity-80 transition-opacity min-w-0"
-                  onClick={() => toggleCollapse(group.productId)}
+                  onClick={() => selectMode ? toggleSelect(group.productId) : toggleCollapse(group.productId)}
                 >
                   <div className="flex-shrink-0 w-14 h-14 rounded-xl overflow-hidden bg-muted flex items-center justify-center border border-border">
                     {group.productImageUrl ? (
@@ -600,20 +754,37 @@ export default function InventoryPage() {
                 </button>
 
                 <div className="flex items-center gap-2 flex-shrink-0">
-                  <button
-                    onClick={e => { e.stopPropagation(); handlePrintGroup(group.variations); }}
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-violet-600 hover:bg-violet-500 text-white transition-colors shadow-sm"
-                    title={`Imprimir todas as etiquetas de ${group.productName}`}
-                  >
-                    <Printer size={13} />
-                    <span className="hidden sm:inline">Imprimir</span>
-                  </button>
-                  <button
-                    onClick={() => toggleCollapse(group.productId)}
-                    className="text-muted-foreground hover:text-foreground p-1"
-                  >
-                    {isOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
-                  </button>
+                  {!selectMode && (
+                    <>
+                      {/* Duplicate */}
+                      <button
+                        onClick={e => { e.stopPropagation(); handleDuplicate(group); }}
+                        disabled={isDuplicating}
+                        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-sky-700 hover:bg-sky-600 text-white transition-colors shadow-sm disabled:opacity-50"
+                        title={`Duplicar ${group.productName}`}
+                      >
+                        {isDuplicating ? <Loader2 size={13} className="animate-spin" /> : <Copy size={13} />}
+                        <span className="hidden sm:inline">Duplicar</span>
+                      </button>
+                      {/* Print group */}
+                      <button
+                        onClick={e => { e.stopPropagation(); handlePrintGroup(group.variations); }}
+                        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-violet-600 hover:bg-violet-500 text-white transition-colors shadow-sm"
+                        title={`Imprimir todas as etiquetas de ${group.productName}`}
+                      >
+                        <Printer size={13} />
+                        <span className="hidden sm:inline">Imprimir</span>
+                      </button>
+                    </>
+                  )}
+                  {!selectMode && (
+                    <button
+                      onClick={() => toggleCollapse(group.productId)}
+                      className="text-muted-foreground hover:text-foreground p-1"
+                    >
+                      {isOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -644,6 +815,39 @@ export default function InventoryPage() {
           onClose={() => setEditing(null)}
           onSaved={handleEditSaved}
         />
+      )}
+
+      {/* Floating bulk-action bar */}
+      {selectMode && selectedIds.size > 0 && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 px-4 py-3 rounded-2xl bg-card border border-indigo-500/50 shadow-2xl shadow-black/40 ring-1 ring-indigo-500/20">
+          <span className="text-sm font-bold text-foreground mr-1">
+            {selectedIds.size} produto{selectedIds.size !== 1 ? "s" : ""}
+          </span>
+          <Button
+            size="sm"
+            onClick={handleBulkPrint}
+            className="bg-violet-600 hover:bg-violet-500 text-white gap-1.5"
+          >
+            <PrinterCheck size={14} />
+            Imprimir etiquetas
+          </Button>
+          <Button
+            size="sm"
+            variant="destructive"
+            onClick={handleBulkDelete}
+            className="gap-1.5"
+          >
+            <Trash2 size={14} />
+            Excluir selecionados
+          </Button>
+          <button
+            onClick={() => setSelectedIds(new Set())}
+            className="ml-1 text-muted-foreground hover:text-foreground p-1 rounded-md hover:bg-muted transition-colors"
+            title="Limpar seleção"
+          >
+            <X size={16} />
+          </button>
+        </div>
       )}
     </div>
   );
