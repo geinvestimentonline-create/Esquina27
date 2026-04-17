@@ -27,6 +27,39 @@ const MARKETPLACES: MarketplaceDef[] = [
   { key: "temu",        label: "Temu",                 shortLabel: "Temu",        color: "bg-red-500/20 text-red-300",        defaultFee: 8  },
 ];
 
+// Shopee 2026 — Tabela de Comissões (Vendedor CNPJ)
+const SHOPEE_TIERS = [
+  { label: "Até R$79,99",         maxCents:  7999, pct: 18, fixedCents:  400 },
+  { label: "R$80,00 – R$99,99",   maxCents:  9999, pct: 12, fixedCents: 1600 },
+  { label: "R$100,00 – R$199,99", maxCents: 19999, pct: 12, fixedCents: 2000 },
+  { label: "R$200,00 – R$499,99", maxCents: 49999, pct: 12, fixedCents: 2600 },
+  { label: "Acima de R$500,00",   maxCents: Infinity, pct: 12, fixedCents: 2600 },
+] as const;
+
+function getShopeeTier(priceCents: number) {
+  return SHOPEE_TIERS.find(t => priceCents <= t.maxCents) ?? SHOPEE_TIERS[SHOPEE_TIERS.length - 1];
+}
+
+/** Calcula preço Shopee iterativamente (taxa + fixo dependem do próprio preço) */
+function calcShopeePrice(
+  costCents: number,
+  packagingCents: number,
+  taxPct: number,
+  adsPct: number,
+  returnPct: number,
+  marginPct: number,
+): number {
+  // Chuta inicial com a faixa mais alta de comissão para não subestimar
+  let p = calcSalePrice(costCents, packagingCents, 400, 18, taxPct, adsPct, returnPct, marginPct);
+  for (let i = 0; i < 15; i++) {
+    const tier = getShopeeTier(p);
+    const next = calcSalePrice(costCents, packagingCents, tier.fixedCents, tier.pct, taxPct, adsPct, returnPct, marginPct);
+    if (next === p) break;
+    p = next;
+  }
+  return p;
+}
+
 const STORAGE_KEY = "galpao27_pricing_cfg_v3";
 
 interface PricingConfig {
@@ -224,7 +257,28 @@ export default function PricingPage() {
                   Taxas dos Marketplaces (%)
                 </p>
                 <div className="space-y-3">
-                  {MARKETPLACES.map(m => {
+                  {/* Shopee — tabela de comissões tiered (não editável) */}
+                  <div>
+                    <div className="flex items-center gap-2 mb-1.5">
+                      <span className="px-2 py-0.5 rounded text-xs font-semibold w-28 shrink-0 bg-orange-500/20 text-orange-300">Shopee</span>
+                      <span className="text-[10px] text-orange-300/70 italic">Tabela 2026 (CNPJ) — automático</span>
+                    </div>
+                    <div className="ml-[7.5rem] border border-orange-500/20 rounded-md overflow-hidden text-[10px]">
+                      <div className="grid grid-cols-3 gap-0 bg-orange-500/10 text-orange-200/60 font-semibold px-2 py-1">
+                        <span>Faixa de preço</span><span className="text-center">Comissão</span><span className="text-right">Taxa Fixa</span>
+                      </div>
+                      {SHOPEE_TIERS.map((t, i) => (
+                        <div key={i} className="grid grid-cols-3 gap-0 px-2 py-1 border-t border-orange-500/10 text-muted-foreground">
+                          <span>{t.label}</span>
+                          <span className="text-center text-orange-300">{t.pct}%</span>
+                          <span className="text-right text-orange-200">{toReal(t.fixedCents)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Demais marketplaces — fee editável */}
+                  {MARKETPLACES.filter(m => m.key !== "shopee").map(m => {
                     const total = (cfg.fees[m.key] ?? m.defaultFee) + fixedPct;
                     const invalid = total >= 100;
                     return (
@@ -246,7 +300,6 @@ export default function PricingPage() {
                             <p className="text-[10px] text-muted-foreground/60 leading-tight">{m.note}</p>
                           </div>
                         )}
-                        {/* ML Premium shipping surcharge */}
                         {m.key === "ml_premium" && (
                           <div className="ml-[7.5rem] mt-1.5 flex items-center gap-2">
                             <span className="text-[10px] text-muted-foreground whitespace-nowrap">+ Frete extra (itens &lt; R$79)</span>
@@ -481,14 +534,37 @@ export default function PricingPage() {
 
                           {/* Calculated price per marketplace */}
                           {MARKETPLACES.map(m => {
+                            if (!hasCost) {
+                              return <td key={m.key} className="px-4 py-2.5 text-right text-muted-foreground italic">—</td>;
+                            }
+
+                            // Shopee usa cálculo tiered 2026
+                            if (m.key === "shopee") {
+                              const price = calcShopeePrice(cost, cfg.packagingCents, cfg.tax, cfg.ads, cfg.returnRate, cfg.margin);
+                              const tier  = getShopeeTier(price);
+                              const feeAmt    = Math.round(price * tier.pct / 100) + tier.fixedCents;
+                              const taxAmt    = Math.round(price * cfg.tax / 100);
+                              const adsAmt    = Math.round(price * cfg.ads / 100);
+                              const returnAmt = Math.round(price * cfg.returnRate / 100);
+                              const netProfit = price - cost - cfg.packagingCents - feeAmt - taxAmt - adsAmt - returnAmt;
+                              return (
+                                <td key={m.key} className="px-4 py-2.5 text-right">
+                                  <div className="font-bold text-green-300">{toReal(price)}</div>
+                                  <div className="text-muted-foreground text-[10px]">
+                                    lucro: <span className="text-emerald-400">{toReal(netProfit)}</span>
+                                  </div>
+                                  <div className="text-orange-400/60 text-[9px]">
+                                    {tier.pct}% + {toReal(tier.fixedCents)} fixo
+                                  </div>
+                                </td>
+                              );
+                            }
+
                             const feePct = cfg.fees[m.key] ?? m.defaultFee;
                             const totalPct = feePct + fixedPct;
                             const invalid = totalPct >= 100;
                             const extra = getExtraFixed(m.key);
 
-                            if (!hasCost) {
-                              return <td key={m.key} className="px-4 py-2.5 text-right text-muted-foreground italic">—</td>;
-                            }
                             if (invalid) {
                               return <td key={m.key} className="px-4 py-2.5 text-right text-red-400 text-[10px]">inválido</td>;
                             }
