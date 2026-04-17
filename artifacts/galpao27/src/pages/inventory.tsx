@@ -1,24 +1,12 @@
 import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { QRCodeSVG as QRCode } from "qrcode.react";
-import { Pencil, Trash2, Check, X, Search, Package, ChevronDown, ChevronUp, ImageOff, Printer, ChevronsUpDown } from "lucide-react";
+import { Pencil, Trash2, Check, X, Search, Package, ChevronDown, ChevronUp, ImageOff, Printer, ChevronsUpDown, Camera, Loader2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { printLabels, type PrintLabelSize } from "@/lib/print-labels";
 
-async function apiFetch(url: string, opts: RequestInit = {}) {
-  const res = await fetch(url, {
-    ...opts,
-    headers: { "Content-Type": "application/json", ...opts.headers },
-    credentials: "include",
-  });
-  if (!res.ok) {
-    const data = await res.json().catch(() => ({}));
-    throw new Error(data.error ?? "Erro na requisição");
-  }
-  return res.json();
-}
 
 interface Variation {
   id: number;
@@ -151,73 +139,216 @@ function LabelCard({
 function EditModal({
   v,
   onClose,
-  onSave,
+  onSaved,
 }: {
   v: Variation;
   onClose: () => void;
-  onSave: (id: number, quantity: number, externalSku: string | null) => void;
+  onSaved: () => void;
 }) {
+  const { toast } = useToast();
+  const [saving, setSaving] = useState(false);
+
+  // Product fields
+  const [productName, setProductName] = useState(v.productName);
+  const [previewImg, setPreviewImg] = useState<string | null>(v.productImageUrl);
+  const [newImageB64, setNewImageB64] = useState<{ data: string; mime: string } | null>(null);
+
+  // Variation fields
+  const [sku, setSku] = useState(v.sku);
   const [qty, setQty] = useState(String(v.quantity));
   const [extSku, setExtSku] = useState(v.externalSku ?? "");
 
-  function handleSave() {
+  function handlePhotoChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      const result = ev.target?.result as string;
+      // result is "data:image/jpeg;base64,XXXX"
+      const [header, data] = result.split(",");
+      const mime = header.split(":")[1].split(";")[0];
+      setNewImageB64({ data, mime });
+      setPreviewImg(result);
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function handleSave() {
     const q = parseInt(qty, 10);
-    if (isNaN(q) || q < 0) return;
-    onSave(v.id, q, extSku.trim() || null);
+    if (isNaN(q) || q < 0) {
+      toast({ title: "Quantidade inválida", variant: "destructive" });
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const calls: Promise<Response>[] = [];
+
+      // 1. Update product name if changed
+      if (productName.trim() !== v.productName) {
+        calls.push(
+          fetch(`/api/products/${v.productId}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            credentials: "include",
+            body: JSON.stringify({ name: productName.trim() }),
+          })
+        );
+      }
+
+      // 2. Upload new photo if selected
+      if (newImageB64) {
+        calls.push(
+          fetch(`/api/products/${v.productId}/image`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "include",
+            body: JSON.stringify({ imageData: newImageB64.data, mimeType: newImageB64.mime }),
+          })
+        );
+      }
+
+      // 3. Update variation fields
+      const varBody: Record<string, unknown> = {};
+      if (sku.trim() && sku.trim() !== v.sku) varBody.sku = sku.trim();
+      if (q !== v.quantity) varBody.quantity = q;
+      const extSkuVal = extSku.trim() || null;
+      if (extSkuVal !== (v.externalSku ?? null)) varBody.externalSku = extSkuVal;
+
+      if (Object.keys(varBody).length > 0) {
+        calls.push(
+          fetch(`/api/variations/${v.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            credentials: "include",
+            body: JSON.stringify(varBody),
+          })
+        );
+      }
+
+      if (calls.length === 0) {
+        onClose();
+        return;
+      }
+
+      const results = await Promise.all(calls);
+      const failed = results.find(r => !r.ok);
+      if (failed) {
+        const err = await failed.json().catch(() => ({})) as { error?: string };
+        throw new Error(err.error ?? "Erro ao salvar");
+      }
+
+      toast({ title: "Produto atualizado!" });
+      onSaved();
+    } catch (err: unknown) {
+      toast({ title: "Erro ao salvar", description: (err as Error).message, variant: "destructive" });
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-      <div className="bg-card border border-border rounded-2xl p-6 w-full max-w-sm space-y-4 shadow-2xl">
-        <div className="flex items-center justify-between">
-          <h2 className="font-bold text-lg text-foreground">Editar variação</h2>
-          <button onClick={onClose} className="text-muted-foreground hover:text-foreground">
+    <div className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div className="bg-card border border-border rounded-t-2xl sm:rounded-2xl w-full sm:max-w-md shadow-2xl max-h-[92dvh] overflow-y-auto">
+        {/* Header */}
+        <div className="flex items-center justify-between px-5 py-4 border-b border-border sticky top-0 bg-card z-10">
+          <h2 className="font-bold text-lg text-foreground">Editar produto</h2>
+          <button onClick={onClose} className="text-muted-foreground hover:text-foreground p-1">
             <X size={20} />
           </button>
         </div>
 
-        <div className="flex justify-center bg-white rounded-xl p-4 border border-border">
-          <QRCode value={v.sku} size={150} />
-        </div>
-
-        <div className="text-center space-y-0.5">
-          <p className="font-mono text-sm font-bold text-foreground">{v.sku}</p>
-          <p className="text-xs text-muted-foreground">
-            {v.productName} · {v.productColor} · Tam {v.size}
-          </p>
-        </div>
-
-        <div className="space-y-3">
+        <div className="p-5 space-y-5">
+          {/* Photo */}
           <div>
-            <label className="text-xs text-muted-foreground mb-1 block font-medium">
-              Quantidade em estoque
+            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">Foto do produto</p>
+            <div className="flex items-center gap-4">
+              <div className="w-20 h-20 rounded-xl bg-muted border border-border overflow-hidden flex items-center justify-center flex-shrink-0">
+                {previewImg ? (
+                  <img src={previewImg} alt="" className="w-full h-full object-cover" />
+                ) : (
+                  <ImageOff size={28} className="text-muted-foreground opacity-30" />
+                )}
+              </div>
+              <label className="cursor-pointer flex-1">
+                <div className="flex items-center gap-2 px-3 py-2 rounded-lg border border-dashed border-border hover:border-primary/60 transition-colors text-sm text-muted-foreground hover:text-foreground">
+                  <Camera size={16} />
+                  <span>{previewImg ? "Trocar foto" : "Adicionar foto"}</span>
+                </div>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={handlePhotoChange}
+                />
+              </label>
+            </div>
+          </div>
+
+          {/* Product name */}
+          <div>
+            <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1.5 block">
+              Título do produto
             </label>
             <Input
-              type="number"
-              min="0"
-              value={qty}
-              onChange={e => setQty(e.target.value)}
-              className="text-center text-xl font-bold"
+              value={productName}
+              onChange={e => setProductName(e.target.value)}
+              placeholder="Nome do produto..."
             />
           </div>
+
+          {/* SKU */}
           <div>
-            <label className="text-xs text-muted-foreground mb-1 block font-medium">
-              SKU Externo (opcional)
+            <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1.5 block">
+              SKU (código interno)
+            </label>
+            <Input
+              value={sku}
+              onChange={e => setSku(e.target.value)}
+              placeholder="SKU..."
+              className="font-mono"
+            />
+            <p className="text-[10px] text-muted-foreground mt-1">Tamanho: <span className="font-medium text-foreground">{v.size}</span> · Cor: <span className="font-medium text-foreground">{v.productColor}</span></p>
+          </div>
+
+          {/* Quantity */}
+          <div>
+            <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1.5 block">
+              Quantidade em estoque
+            </label>
+            <div className="flex items-center gap-2">
+              <Button variant="outline" size="sm" className="w-10 h-10 p-0 text-lg flex-shrink-0" onClick={() => setQty(q => String(Math.max(0, parseInt(q, 10) - 1)))}>−</Button>
+              <Input
+                type="number"
+                min="0"
+                value={qty}
+                onChange={e => setQty(e.target.value)}
+                className="text-center text-2xl font-bold"
+              />
+              <Button variant="outline" size="sm" className="w-10 h-10 p-0 text-lg flex-shrink-0" onClick={() => setQty(q => String(parseInt(q, 10) + 1))}>+</Button>
+            </div>
+          </div>
+
+          {/* External SKU */}
+          <div>
+            <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1.5 block">
+              SKU Externo / marketplace (opcional)
             </label>
             <Input
               value={extSku}
               onChange={e => setExtSku(e.target.value)}
-              placeholder="Código do marketplace..."
+              placeholder="Código Shopee, Mercado Livre..."
             />
           </div>
         </div>
 
-        <div className="flex gap-2 pt-1">
-          <Button variant="outline" className="flex-1" onClick={onClose}>
+        {/* Footer */}
+        <div className="px-5 pb-5 flex gap-2">
+          <Button variant="outline" className="flex-1" onClick={onClose} disabled={saving}>
             Cancelar
           </Button>
-          <Button className="flex-1" onClick={handleSave}>
-            <Check size={16} className="mr-1" /> Salvar
+          <Button className="flex-1" onClick={handleSave} disabled={saving}>
+            {saving ? <><Loader2 size={15} className="mr-2 animate-spin" /> Salvando...</> : <><Check size={15} className="mr-1.5" /> Salvar</>}
           </Button>
         </div>
       </div>
@@ -248,21 +379,10 @@ export default function InventoryPage() {
     refetchOnWindowFocus: false,
   });
 
-  const saveMutation = useMutation({
-    mutationFn: ({ id, quantity, externalSku }: { id: number; quantity: number; externalSku: string | null }) =>
-      apiFetch(`/api/variations/${id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ quantity, externalSku }),
-      }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["inventory-v2"] });
-      setEditing(null);
-      toast({ title: "Variação atualizada!" });
-    },
-    onError: (err: Error) => {
-      toast({ title: "Erro ao salvar", description: err.message, variant: "destructive" });
-    },
-  });
+  function handleEditSaved() {
+    qc.invalidateQueries({ queryKey: ["inventory-v2"] });
+    setEditing(null);
+  }
 
   const deleteMutation = useMutation({
     mutationFn: async (id: number) => {
@@ -522,9 +642,7 @@ export default function InventoryPage() {
         <EditModal
           v={editing}
           onClose={() => setEditing(null)}
-          onSave={(id, quantity, externalSku) =>
-            saveMutation.mutate({ id, quantity, externalSku })
-          }
+          onSaved={handleEditSaved}
         />
       )}
     </div>

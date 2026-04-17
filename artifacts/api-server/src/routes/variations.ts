@@ -285,8 +285,9 @@ router.patch("/variations/:id", requireAuth, async (req, res): Promise<void> => 
 
   const updates: Record<string, unknown> = {};
   if (parsed.data.size != null) updates.size = parsed.data.size;
+  if (parsed.data.sku != null) updates.sku = parsed.data.sku;
   if (parsed.data.quantity != null) updates.quantity = parsed.data.quantity;
-  if (parsed.data.externalSku != null) updates.externalSku = parsed.data.externalSku;
+  if ("externalSku" in parsed.data) updates.externalSku = parsed.data.externalSku ?? null;
 
   const [variation] = await db.update(productVariationsTable).set(updates).where(eq(productVariationsTable.id, params.data.id)).returning();
   if (!variation) {

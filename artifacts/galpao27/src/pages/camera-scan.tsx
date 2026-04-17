@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { flushSync } from "react-dom";
 import { useCreateMovement, getListAllVariationsQueryKey, getGetDashboardSummaryQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -53,11 +53,38 @@ export default function CameraScanPage() {
 
   const firstName = user?.name?.split(" ")[0] ?? "Você";
 
+  // Live search suggestions
+  const [suggestions, setSuggestions] = useState<Variation[]>([]);
+  const [suggestionsLoading, setSuggestionsLoading] = useState(false);
+
   /** Select a variation — always goes through confirmation step */
   const selectVariation = (v: Variation) => {
     setPendingVariation(v);
     setSearchMatches([]);
+    setSuggestions([]);
   };
+
+  /** Debounced live search — fires 350ms after the user stops typing */
+  const fetchSuggestions = useCallback(async (q: string) => {
+    if (q.trim().length < 2) { setSuggestions([]); return; }
+    setSuggestionsLoading(true);
+    try {
+      const res = await fetch(`/api/variations?search=${encodeURIComponent(q.trim())}&limit=8`, { credentials: "include" });
+      if (!res.ok) { setSuggestions([]); return; }
+      const data = await res.json() as { items: Variation[] };
+      setSuggestions(data.items ?? []);
+    } catch {
+      setSuggestions([]);
+    } finally {
+      setSuggestionsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (manualCode.trim().length < 2) { setSuggestions([]); return; }
+    const timer = setTimeout(() => fetchSuggestions(manualCode), 350);
+    return () => clearTimeout(timer);
+  }, [manualCode, fetchSuggestions]);
 
   /** Try barcode/SKU first, then fall back to product name search */
   const smartLookup = async (query: string) => {
@@ -328,24 +355,65 @@ export default function CameraScanPage() {
 
       {/* Manual search — code, SKU or product name */}
       <Card className="border-card-border">
-        <CardContent className="p-3">
+        <CardContent className="p-3 space-y-0">
           <form onSubmit={handleManualSearch} className="flex gap-2">
             <div className="relative flex-1">
               <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={manualCode}
-                onChange={e => setManualCode(e.target.value)}
+                onChange={e => { setManualCode(e.target.value); if (!e.target.value.trim()) setSuggestions([]); }}
+                onKeyDown={e => { if (e.key === "Escape") setSuggestions([]); }}
                 placeholder="SKU, código de barras ou nome do produto…"
                 className="pl-8 text-sm"
+                autoComplete="off"
               />
+              {suggestionsLoading && (
+                <Loader2 size={13} className="absolute right-2.5 top-1/2 -translate-y-1/2 animate-spin text-muted-foreground" />
+              )}
             </div>
             <Button type="submit" variant="outline" size="sm" disabled={searchLoading}>
               {searchLoading ? <Loader2 size={14} className="animate-spin" /> : "Buscar"}
             </Button>
           </form>
-          <p className="text-[10px] text-muted-foreground mt-1.5 pl-1">
-            Busca por código, SKU ou nome do produto (ex: "fruteira")
-          </p>
+
+          {/* Live suggestions dropdown */}
+          {suggestions.length > 0 && (
+            <div className="mt-2 border border-border rounded-xl overflow-hidden bg-card shadow-lg">
+              {suggestions.map((v, idx) => (
+                <button
+                  key={v.id}
+                  onClick={() => { selectVariation(v); setManualCode(""); }}
+                  className={`w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-muted transition-colors ${idx > 0 ? "border-t border-border/50" : ""}`}
+                >
+                  <div className="w-8 h-8 rounded-lg bg-muted flex-shrink-0 overflow-hidden">
+                    {v.productImageUrl ? (
+                      <img src={v.productImageUrl} alt="" className="w-full h-full object-cover" />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center">
+                        <Package size={12} className="text-muted-foreground" />
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-semibold text-foreground truncate">{v.productName}</p>
+                    <p className="text-xs text-muted-foreground">{v.productColor} · Tam. <span className="font-bold text-foreground">{v.size}</span> · <span className={v.quantity === 0 ? "text-red-400" : "text-emerald-400"}>{v.quantity} un.</span></p>
+                  </div>
+                  <span className="text-[10px] font-mono text-muted-foreground shrink-0">{v.sku}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {!suggestionsLoading && suggestions.length === 0 && manualCode.trim().length >= 2 && (
+            <p className="text-[10px] text-muted-foreground mt-1.5 pl-1">
+              Nenhuma sugestão · pressione Buscar para pesquisa completa
+            </p>
+          )}
+          {manualCode.trim().length < 2 && (
+            <p className="text-[10px] text-muted-foreground mt-1.5 pl-1">
+              Busca por código, SKU ou nome do produto (ex: "fruteira")
+            </p>
+          )}
         </CardContent>
       </Card>
 

@@ -8,6 +8,7 @@
 
 export interface UpdateVariationBody {
   size?: string;
+  sku?: string;
   quantity?: number;
-  externalSku?: string;
+  externalSku?: string | null;
 }

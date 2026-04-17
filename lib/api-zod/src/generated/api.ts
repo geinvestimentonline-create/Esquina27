@@ -425,8 +425,9 @@ export const UpdateVariationParams = zod.object({
 
 export const UpdateVariationBody = zod.object({
   size: zod.string().optional(),
+  sku: zod.string().optional(),
   quantity: zod.number().optional(),
-  externalSku: zod.string().optional(),
+  externalSku: zod.string().nullable().optional(),
 });
 
 export const UpdateVariationResponse = zod.object({
