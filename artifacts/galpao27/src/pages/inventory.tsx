@@ -1,11 +1,12 @@
 import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { QRCodeSVG as QRCode } from "qrcode.react";
-import { Pencil, Trash2, Check, X, Search, Package, ChevronDown, ChevronUp, ImageOff, Printer, ChevronsUpDown, Camera, Loader2, Copy, CheckSquare, Square, PrinterCheck } from "lucide-react";
+import { Pencil, Trash2, Check, X, Search, Package, ChevronDown, ChevronUp, ImageOff, Printer, ChevronsUpDown, Camera, Loader2, Copy, CheckSquare, Square, PrinterCheck, Download } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { printLabels, type PrintLabelSize } from "@/lib/print-labels";
+import { downloadCsv } from "@/lib/export-csv";
 
 
 interface Variation {
@@ -585,6 +586,24 @@ export default function InventoryPage() {
 
   const totalVariations = data?.length ?? 0;
 
+  function handleExportCsv() {
+    const headers = ["Produto", "Código", "Cor", "SKU", "Tamanho", "SKU Externo", "Quantidade", "Status"];
+    const rows = filtered.flatMap(g =>
+      g.variations.map(v => [
+        v.productName,
+        v.productCode,
+        v.productColor,
+        v.sku,
+        v.size,
+        v.externalSku ?? "",
+        v.quantity,
+        v.status === "healthy" ? "OK" : v.status === "low" ? "Baixo" : "Zerado",
+      ])
+    );
+    const date = new Date().toISOString().slice(0, 10);
+    downloadCsv(`estoque_${date}.csv`, headers, rows);
+  }
+
   return (
     <div className="p-4 md:p-6 space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -597,6 +616,16 @@ export default function InventoryPage() {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          {data && data.length > 0 && (
+            <button
+              onClick={handleExportCsv}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border border-border bg-card text-muted-foreground hover:text-emerald-400 hover:border-emerald-500/50 transition-all"
+              title="Exportar estoque atual como CSV"
+            >
+              <Download size={13} />
+              Exportar CSV
+            </button>
+          )}
           {filtered.length > 0 && (
             <button
               onClick={toggleAll}

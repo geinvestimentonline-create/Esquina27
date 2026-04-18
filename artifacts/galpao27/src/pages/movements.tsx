@@ -39,9 +39,10 @@ async function fetchVariations(productId: number): Promise<Variation[]> {
 }
 
 export default function MovementsPage() {
-  const [type, setType] = useState<"entry" | "exit">("entry");
+  const [type, setType] = useState<"entry" | "exit" | "adjustment">("entry");
   const [variationId, setVariationId] = useState<string>("");
   const [quantity, setQuantity] = useState(1);
+  const [newQuantity, setNewQuantity] = useState(0);
   const [note, setNote] = useState("");
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -97,6 +98,16 @@ export default function MovementsPage() {
 
   const createMovement = useCreateMovement();
 
+  const [adjusting, setAdjusting] = useState(false);
+
+  const selectedVariation = variations.find(v => String(v.id) === variationId);
+
+  useEffect(() => {
+    if (type === "adjustment" && selectedVariation) {
+      setNewQuantity(selectedVariation.quantity);
+    }
+  }, [variationId, type]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!variationId) {
@@ -104,20 +115,40 @@ export default function MovementsPage() {
       return;
     }
     try {
-      await createMovement.mutateAsync({
-        data: { variationId: parseInt(variationId), type, quantity, note }
-      });
-      toast({ title: "Movimentação registrada com sucesso!" });
+      if (type === "adjustment") {
+        setAdjusting(true);
+        const res = await fetch("/api/adjustments", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ variationId: parseInt(variationId), newQuantity, note }),
+        });
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw new Error(body.error || "Erro ao ajustar");
+        }
+        const result = await res.json();
+        const diffLabel = result.diff === 0 ? "sem alteração" : result.diff > 0 ? `+${result.diff}` : String(result.diff);
+        toast({ title: "Ajuste registrado!", description: `Contagem: ${result.newQuantity} (${diffLabel})` });
+      } else {
+        await createMovement.mutateAsync({
+          data: { variationId: parseInt(variationId), type, quantity, note }
+        });
+        toast({ title: "Movimentação registrada com sucesso!" });
+      }
       queryClient.invalidateQueries({ queryKey: getListAllVariationsQueryKey() });
       queryClient.invalidateQueries({ queryKey: getGetDashboardSummaryQueryKey() });
       queryClient.invalidateQueries({ queryKey: getListHistoryQueryKey() });
       clearProduct();
       setVariationId("");
       setQuantity(1);
+      setNewQuantity(0);
       setNote("");
     } catch (err: unknown) {
-      const msg = (err as { data?: { error?: string } })?.data?.error || "Erro ao registrar";
+      const msg = (err as Error)?.message || (err as { data?: { error?: string } })?.data?.error || "Erro ao registrar";
       toast({ title: "Erro", description: msg, variant: "destructive" });
+    } finally {
+      setAdjusting(false);
     }
   };
 
@@ -125,7 +156,7 @@ export default function MovementsPage() {
     <div className="p-6 max-w-2xl mx-auto space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-foreground">Movimentação Manual</h1>
-        <p className="text-muted-foreground text-sm">Registrar entrada ou saída de estoque</p>
+        <p className="text-muted-foreground text-sm">Registrar entrada, saída ou ajuste de estoque</p>
       </div>
 
       <Card className="border-card-border">
@@ -143,7 +174,11 @@ export default function MovementsPage() {
               <div className="flex gap-2">
                 <Button type="button" variant={type === "entry" ? "default" : "outline"} className="flex-1" onClick={() => setType("entry")}>Entrada</Button>
                 <Button type="button" variant={type === "exit" ? "default" : "outline"} className="flex-1" onClick={() => setType("exit")}>Saída</Button>
+                <Button type="button" variant={type === "adjustment" ? "default" : "outline"} className="flex-1 border-amber-600/60 text-amber-400 data-[state=active]:bg-amber-600" style={type === "adjustment" ? { background: "rgb(217 119 6)", color: "white", borderColor: "rgb(217 119 6)" } : {}} onClick={() => setType("adjustment")}>Ajuste</Button>
               </div>
+              {type === "adjustment" && (
+                <p className="text-xs text-amber-400/80 mt-1">Defina a contagem real do estoque. O sistema calculará a diferença automaticamente.</p>
+              )}
             </div>
 
             {/* Product search */}
@@ -212,10 +247,34 @@ export default function MovementsPage() {
             </div>
 
             {/* Quantity */}
-            <div className="space-y-1.5">
-              <Label className="text-sm font-medium">Quantidade</Label>
-              <Input type="number" min={1} value={quantity} onChange={e => setQuantity(parseInt(e.target.value) || 1)} className="w-32" />
-            </div>
+            {type !== "adjustment" ? (
+              <div className="space-y-1.5">
+                <Label className="text-sm font-medium">Quantidade</Label>
+                <Input type="number" min={1} value={quantity} onChange={e => setQuantity(parseInt(e.target.value) || 1)} className="w-32" />
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                <Label className="text-sm font-medium">Contagem real do estoque</Label>
+                {selectedVariation && (
+                  <p className="text-xs text-muted-foreground">
+                    Estoque atual: <span className="font-semibold text-foreground">{selectedVariation.quantity}</span>
+                    {newQuantity !== selectedVariation.quantity && (
+                      <span className={`ml-2 font-semibold ${newQuantity > selectedVariation.quantity ? "text-green-400" : "text-red-400"}`}>
+                        → {newQuantity} ({newQuantity > selectedVariation.quantity ? "+" : ""}{newQuantity - selectedVariation.quantity})
+                      </span>
+                    )}
+                  </p>
+                )}
+                <Input
+                  type="number"
+                  min={0}
+                  value={newQuantity}
+                  onChange={e => setNewQuantity(parseInt(e.target.value) ?? 0)}
+                  className="w-32"
+                  placeholder="0"
+                />
+              </div>
+            )}
 
             {/* Note */}
             <div className="space-y-1.5">
@@ -232,8 +291,13 @@ export default function MovementsPage() {
               <Textarea value={note} onChange={e => setNote(e.target.value)} placeholder="Observação opcional..." rows={2} />
             </div>
 
-            <Button type="submit" className="w-full" disabled={createMovement.isPending}>
-              {createMovement.isPending ? "Registrando..." : "Registrar Movimentação"}
+            <Button
+              type="submit"
+              className="w-full"
+              style={type === "adjustment" ? { background: "rgb(217 119 6)", borderColor: "rgb(217 119 6)" } : {}}
+              disabled={createMovement.isPending || adjusting}
+            >
+              {(createMovement.isPending || adjusting) ? "Registrando..." : type === "adjustment" ? "Registrar Ajuste de Estoque" : "Registrar Movimentação"}
             </Button>
           </form>
         </CardContent>

@@ -112,4 +112,61 @@ router.post("/movements", requireAuth, async (req, res): Promise<void> => {
   });
 });
 
+// Adjustment: sets stock to an exact count (correction)
+router.post("/adjustments", requireAuth, async (req, res): Promise<void> => {
+  const { variationId, newQuantity, note } = req.body;
+  if (typeof variationId !== "number" || typeof newQuantity !== "number" || newQuantity < 0) {
+    res.status(400).json({ error: "variationId (number) e newQuantity (≥0) são obrigatórios" });
+    return;
+  }
+
+  const userId = req.session!.userId!;
+
+  const [variation] = await db.select().from(productVariationsTable).where(eq(productVariationsTable.id, variationId));
+  if (!variation) {
+    res.status(404).json({ error: "Variation not found" });
+    return;
+  }
+
+  const diff = newQuantity - variation.quantity;
+
+  await db.update(productVariationsTable).set({ quantity: newQuantity }).where(eq(productVariationsTable.id, variationId));
+  invalidateVariationsCache();
+
+  const [movement] = await db.insert(stockMovementsTable).values({
+    variationId,
+    userId,
+    type: "adjustment",
+    quantity: newQuantity,
+    note: note || null,
+  }).returning();
+
+  const diffLabel = diff === 0 ? "sem alteração" : diff > 0 ? `+${diff}` : String(diff);
+  await db.insert(activityLogsTable).values({
+    userId,
+    action: "Ajuste de inventário",
+    variationId,
+    quantity: Math.abs(diff),
+    note: `Contagem: ${newQuantity} (${diffLabel})${note ? ` — ${note}` : ""}`,
+  });
+
+  const [product] = await db.select().from(productsTable).where(eq(productsTable.id, variation.productId));
+  const [user] = await db.select().from(usersTable).where(eq(usersTable.id, userId));
+
+  res.status(201).json({
+    id: movement.id,
+    variationId: movement.variationId,
+    type: "adjustment",
+    previousQuantity: variation.quantity,
+    newQuantity,
+    diff,
+    note: movement.note ?? null,
+    createdAt: movement.createdAt.toISOString(),
+    variationSku: variation.sku,
+    productName: product?.name ?? "",
+    size: variation.size,
+    userName: user?.name ?? "",
+  });
+});
+
 export default router;

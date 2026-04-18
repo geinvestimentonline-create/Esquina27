@@ -1,14 +1,16 @@
 import { useState } from "react";
 import { useListHistory, getListHistoryQueryKey } from "@workspace/api-client-react";
-import { History, ChevronLeft, ChevronRight } from "lucide-react";
+import { History, ChevronLeft, ChevronRight, Download, Loader2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
+import { downloadCsv } from "@/lib/export-csv";
 
 export default function HistoryPage() {
   const [page, setPage] = useState(1);
+  const [exportLoading, setExportLoading] = useState(false);
   const limit = 25;
 
   const { data, isLoading } = useListHistory(
@@ -18,11 +20,49 @@ export default function HistoryPage() {
 
   const totalPages = data ? Math.ceil(data.total / limit) : 1;
 
+  async function handleExportCsv() {
+    setExportLoading(true);
+    try {
+      const res = await fetch(`/api/history?page=1&limit=9999`, { credentials: "include" });
+      if (!res.ok) throw new Error("Erro ao buscar histórico");
+      const json = await res.json() as { items: typeof data.items };
+      const headers = ["Data/Hora", "Usuário", "Ação", "Produto", "Cor", "Tamanho", "Quantidade", "Observação"];
+      const rows = json.items.map((item: any) => [
+        format(new Date(item.createdAt), "dd/MM/yyyy HH:mm", { locale: ptBR }),
+        item.userName ?? "",
+        item.action ?? "",
+        item.productName ?? "",
+        item.productColor ?? "",
+        item.size ? `Tam. ${item.size}` : "",
+        item.quantity ?? "",
+        item.note ?? "",
+      ]);
+      const date = new Date().toISOString().slice(0, 10);
+      downloadCsv(`historico_${date}.csv`, headers, rows);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setExportLoading(false);
+    }
+  }
+
   return (
     <div className="p-6 max-w-6xl mx-auto space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-foreground">Histórico de Atividades</h1>
-        <p className="text-muted-foreground text-sm">{data?.total ?? 0} registros</p>
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-foreground">Histórico de Atividades</h1>
+          <p className="text-muted-foreground text-sm">{data?.total ?? 0} registros</p>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={handleExportCsv}
+          disabled={exportLoading || !data?.total}
+          className="gap-2 hover:text-emerald-400 hover:border-emerald-500/50"
+        >
+          {exportLoading ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+          {exportLoading ? "Exportando..." : "Exportar CSV"}
+        </Button>
       </div>
 
       <Card className="border-card-border overflow-hidden">
@@ -63,7 +103,11 @@ export default function HistoryPage() {
                   </td>
                   <td className="px-4 py-3 text-sm font-medium">{item.userName}</td>
                   <td className="px-4 py-3">
-                    <Badge variant={item.action.includes("Entrada") ? "default" : "secondary"} className="text-xs">
+                    <Badge
+                      variant={item.action.includes("Entrada") ? "default" : "secondary"}
+                      className="text-xs"
+                      style={item.action.includes("Ajuste") ? { background: "rgba(217,119,6,0.2)", color: "rgb(251,191,36)", border: "1px solid rgba(217,119,6,0.4)" } : {}}
+                    >
                       {item.action}
                     </Badge>
                   </td>
@@ -75,8 +119,8 @@ export default function HistoryPage() {
                   </td>
                   <td className="px-4 py-3 text-right">
                     {item.quantity != null ? (
-                      <span className={`font-bold text-sm ${item.action.includes("Entrada") ? "text-green-600" : "text-blue-600"}`}>
-                        {item.action.includes("Entrada") ? "+" : "-"}{item.quantity}
+                      <span className={`font-bold text-sm ${item.action.includes("Entrada") ? "text-green-400" : item.action.includes("Ajuste") ? "text-amber-400" : "text-red-400"}`}>
+                        {item.action.includes("Entrada") ? "+" : ""}{item.quantity}
                       </span>
                     ) : "—"}
                   </td>
