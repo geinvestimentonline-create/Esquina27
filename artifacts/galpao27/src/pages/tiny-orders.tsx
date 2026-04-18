@@ -19,6 +19,7 @@ import {
   Search,
   CalendarRange,
   X,
+  Printer,
 } from "lucide-react";
 
 function toHtmlDate(d: Date): string {
@@ -95,6 +96,9 @@ interface TinyOrderDetail extends TinyOrder {
 }
 
 function OrderDetail({ orderId }: { orderId: string }) {
+  const [printing, setPrinting] = useState(false);
+  const { toast } = useToast();
+
   const { data, isLoading, error } = useQuery<TinyOrderDetail>({
     queryKey: ["tiny-order-detail", orderId],
     queryFn: async () => {
@@ -103,6 +107,43 @@ function OrderDetail({ orderId }: { orderId: string }) {
       return r.json();
     },
   });
+
+  async function handlePrintLabel() {
+    setPrinting(true);
+    try {
+      const r = await fetch(`/api/tiny/orders/${orderId}/labels`, { credentials: "include" });
+      const json = await r.json();
+      if (!r.ok) throw new Error(json.error ?? "Erro ao buscar etiqueta");
+
+      // Tiny pode retornar etiquetas como array de HTML ou um link
+      const etiquetas: any[] = json.etiquetas ?? [];
+      if (etiquetas.length === 0) {
+        toast({ title: "Etiqueta não disponível", description: "O Tiny não retornou etiqueta para este pedido.", variant: "destructive" });
+        return;
+      }
+
+      // Abre cada etiqueta num popup para impressão
+      etiquetas.forEach((e: any) => {
+        const et = e.etiqueta ?? e;
+        const html = et.html ?? et.conteudo ?? et.url ?? null;
+        if (!html) return;
+        if (html.startsWith("http")) {
+          window.open(html, "_blank");
+        } else {
+          const w = window.open("", "_blank", "width=900,height=700");
+          if (!w) { toast({ title: "Popup bloqueado", description: "Permita popups para este site.", variant: "destructive" }); return; }
+          w.document.open();
+          w.document.write(html);
+          w.document.close();
+          setTimeout(() => { w.print(); }, 800);
+        }
+      });
+    } catch (err: any) {
+      toast({ title: "Erro ao imprimir", description: err.message, variant: "destructive" });
+    } finally {
+      setPrinting(false);
+    }
+  }
 
   if (isLoading) return (
     <div className="flex items-center gap-2 text-muted-foreground text-sm py-4 px-2">
@@ -189,6 +230,22 @@ function OrderDetail({ orderId }: { orderId: string }) {
           <p className="text-sm text-foreground/70 italic">{data.observacoes}</p>
         </div>
       )}
+
+      {/* Actions */}
+      <div className="pt-2 flex gap-2 flex-wrap">
+        <Button
+          size="sm"
+          variant="outline"
+          className="gap-2 text-orange-300 border-orange-500/30 hover:bg-orange-500/10"
+          onClick={handlePrintLabel}
+          disabled={printing}
+        >
+          {printing
+            ? <Loader2 size={14} className="animate-spin" />
+            : <Printer size={14} />}
+          {printing ? "Buscando etiqueta..." : "Imprimir Etiqueta de Envio"}
+        </Button>
+      </div>
     </div>
   );
 }
