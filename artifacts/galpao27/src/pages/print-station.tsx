@@ -21,6 +21,7 @@ interface FoundVariation {
 }
 
 function buildLabelHtml(v: FoundVariation): string {
+  const now = new Date().toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
   return `<!DOCTYPE html>
 <html>
 <head>
@@ -29,33 +30,116 @@ function buildLabelHtml(v: FoundVariation): string {
   <script src="https://cdn.jsdelivr.net/npm/qrcode/build/qrcode.min.js"><\/script>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
-    @page { size: 60mm 40mm; margin: 0; }
-    body { width: 60mm; height: 40mm; font-family: Arial, sans-serif; background: white; overflow: hidden; }
-    .label { width: 60mm; height: 40mm; display: flex; align-items: center; padding: 2mm; gap: 2mm; border: 1px solid #ccc; }
-    canvas { flex-shrink: 0; }
+    @page { size: 100mm 150mm; margin: 0; }
+    body { width: 100mm; height: 150mm; font-family: Arial, sans-serif; background: white; overflow: hidden; }
+
+    .label {
+      width: 100mm; height: 150mm;
+      display: flex; flex-direction: column;
+      border: 1px solid #000;
+    }
+
+    /* Top strip: store name */
+    .header {
+      background: #111; color: #fff;
+      padding: 2.5mm 4mm;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .header-brand { font-size: 11pt; font-weight: 900; letter-spacing: 0.5px; }
+    .header-sub { font-size: 7pt; color: #aaa; }
+
+    /* QR + product info side by side */
+    .body {
+      display: flex; align-items: flex-start;
+      padding: 4mm; gap: 4mm; flex: 1;
+    }
+    .qr-block { flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 1.5mm; }
+    .qr-label { font-size: 5pt; color: #777; text-align: center; }
+
     .info { flex: 1; min-width: 0; }
-    .name { font-size: 7pt; font-weight: bold; line-height: 1.2; max-height: 9mm; overflow: hidden; }
-    .color { font-size: 5.5pt; color: #555; margin-top: 0.5mm; }
-    .size { font-size: 8pt; font-weight: bold; margin-top: 0.5mm; }
-    .sku { font-size: 5pt; font-family: monospace; margin-top: 0.5mm; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .ext-sku { font-size: 4.5pt; color: #777; font-family: monospace; margin-top: 0.3mm; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .product-name { font-size: 11pt; font-weight: 900; line-height: 1.25; color: #000; }
+    .product-color { font-size: 8pt; color: #444; margin-top: 1.5mm; }
+
+    .size-badge {
+      display: inline-block;
+      margin-top: 3mm;
+      background: #111; color: #fff;
+      font-size: 20pt; font-weight: 900;
+      padding: 1mm 5mm;
+      border-radius: 2mm;
+      letter-spacing: 1px;
+    }
+
+    .divider { border: none; border-top: 1px dashed #ccc; margin: 0 4mm; }
+
+    /* SKU section */
+    .sku-block { padding: 3mm 4mm; display: flex; flex-direction: column; gap: 1.5mm; }
+    .sku-row { display: flex; align-items: center; gap: 2mm; }
+    .sku-badge {
+      font-size: 6pt; font-weight: 700; text-transform: uppercase;
+      background: #f0f0f0; color: #555;
+      padding: 0.5mm 1.5mm; border-radius: 1mm;
+      flex-shrink: 0;
+    }
+    .sku-value { font-size: 8pt; font-family: monospace; font-weight: 700; color: #000; word-break: break-all; }
+    .sku-ext { color: #555; font-weight: 400; }
+
+    /* Footer */
+    .footer {
+      background: #f5f5f5;
+      border-top: 1px solid #ddd;
+      padding: 2mm 4mm;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .footer-date { font-size: 6pt; color: #999; }
+    .footer-code { font-size: 6pt; color: #bbb; font-family: monospace; }
+
     @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
   </style>
 </head>
 <body>
   <div class="label">
-    <canvas id="qr" width="76" height="76"></canvas>
-    <div class="info">
-      <div class="name">${v.productName}</div>
-      <div class="color">${v.productColor}</div>
-      <div class="size">TAM: ${v.size}</div>
-      <div class="sku">${v.sku}</div>
-      ${v.externalSku ? `<div class="ext-sku">Shopee: ${v.externalSku}</div>` : ""}
+
+    <div class="header">
+      <span class="header-brand">GALPÃO 27</span>
+      <span class="header-sub">Etiqueta de Expedição</span>
     </div>
+
+    <div class="body">
+      <div class="qr-block">
+        <canvas id="qr"></canvas>
+        <span class="qr-label">Escaneie para<br>identificar</span>
+      </div>
+      <div class="info">
+        <div class="product-name">${v.productName}</div>
+        <div class="product-color">${v.productColor}</div>
+        <div class="size-badge">${v.size}</div>
+      </div>
+    </div>
+
+    <hr class="divider">
+
+    <div class="sku-block">
+      <div class="sku-row">
+        <span class="sku-badge">SKU Interno</span>
+        <span class="sku-value">${v.sku}</span>
+      </div>
+      ${v.externalSku ? `
+      <div class="sku-row">
+        <span class="sku-badge" style="background:#fff0e6;color:#c05000;">Marketplace</span>
+        <span class="sku-value sku-ext">${v.externalSku}</span>
+      </div>` : ""}
+    </div>
+
+    <div class="footer">
+      <span class="footer-date">${now}</span>
+      <span class="footer-code">${v.productCode}</span>
+    </div>
+
   </div>
   <script>
     QRCode.toCanvas(document.getElementById('qr'), '${v.sku}', {
-      width: 76, margin: 1, errorCorrectionLevel: 'M'
+      width: 120, margin: 1, errorCorrectionLevel: 'M'
     }, function() {
       window.print();
       window.onafterprint = function() { window.close(); };
