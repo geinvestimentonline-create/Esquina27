@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/cardapio-demo/"
+title = "Cardápio Digital Demo"
+version = "1.0.0"
+id = "artifacts/cardapio-demo"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/cardapio-demo/" ]
+localPort = 19576
+
+[services.development]
+run = "pnpm --filter @workspace/cardapio-demo run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/cardapio-demo", "run", "build" ]
+publicDir = "artifacts/cardapio-demo/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "19576"
+BASE_PATH = "/cardapio-demo/"

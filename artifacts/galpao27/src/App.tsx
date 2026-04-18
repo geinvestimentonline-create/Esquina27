@@ -29,6 +29,7 @@ import LabelsBatchPage from "@/pages/labels-batch";
 import MobilePage from "@/pages/mobile";
 import TasksPage from "@/pages/tasks";
 import PickingPage from "@/pages/picking";
+import ProspeccaoPage from "@/pages/prospeccao";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -147,6 +148,9 @@ function AppRoutes() {
         </Route>
         <Route path="/master-products">
           <Guard masterOnly><MasterProductsPage /></Guard>
+        </Route>
+        <Route path="/prospeccao">
+          <Guard masterOnly><ProspeccaoPage /></Guard>
         </Route>
         <Route component={NotFound} />
       </Switch>

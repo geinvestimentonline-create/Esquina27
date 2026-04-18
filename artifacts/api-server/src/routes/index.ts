@@ -14,6 +14,8 @@ import pricingRouter from "./pricing";
 import visionRouter from "./vision";
 import tasksRouter from "./tasks";
 import pickingRouter from "./picking";
+import leadsRouter from "./leads";
+import prospeccaoRouter from "./prospeccao";
 const router: IRouter = Router();
 
 router.use(healthRouter);
@@ -31,5 +33,7 @@ router.use(skuLinksRouter);
 router.use(visionRouter);
 router.use(tasksRouter);
 router.use(pickingRouter);
+router.use(leadsRouter);
+router.use(prospeccaoRouter);
 
 export default router;

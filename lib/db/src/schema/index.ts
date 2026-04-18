@@ -4,3 +4,4 @@ export * from "./movements";
 export * from "./orders";
 export * from "./tasks";
 export * from "./picking";
+export * from "./leads";
