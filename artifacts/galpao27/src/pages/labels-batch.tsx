@@ -5,7 +5,7 @@ import { Printer, Search, CheckSquare, Square, Tag } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-type LabelSize = "60x40" | "50x25";
+type LabelSize = "60x40" | "50x25" | "40x25";
 
 interface Variation {
   id: number;
@@ -23,39 +23,25 @@ async function apiFetch(url: string) {
   return res.json();
 }
 
+const LABEL_SIZES: Record<LabelSize, { w: string; h: string; qr: number; pad: string; fs: { name: string; color: string; size: string; sku: string }; maxH: string }> = {
+  "60x40": { w: "60mm", h: "40mm", qr: 78, pad: "2mm", fs: { name: "7pt", color: "6pt", size: "7pt", sku: "5.5pt" }, maxH: "8mm" },
+  "50x25": { w: "50mm", h: "25mm", qr: 55, pad: "1.5mm", fs: { name: "5.5pt", color: "5pt", size: "5.5pt", sku: "4.5pt" }, maxH: "6mm" },
+  "40x25": { w: "40mm", h: "25mm", qr: 50, pad: "1.5mm", fs: { name: "5pt", color: "4.5pt", size: "5pt", sku: "4pt" }, maxH: "6mm" },
+};
+
 function LabelPreview({ variation, size }: { variation: Variation; size: LabelSize }) {
-  const is60x40 = size === "60x40";
+  const s = LABEL_SIZES[size];
   return (
     <div
       className="label-item bg-white text-black border border-gray-300 flex items-center gap-1 overflow-hidden"
-      style={{
-        width: is60x40 ? "60mm" : "50mm",
-        height: is60x40 ? "40mm" : "25mm",
-        padding: is60x40 ? "2mm" : "1.5mm",
-        boxSizing: "border-box",
-        pageBreakInside: "avoid",
-        breakInside: "avoid",
-      }}
+      style={{ width: s.w, height: s.h, padding: s.pad, boxSizing: "border-box", pageBreakInside: "avoid", breakInside: "avoid" }}
     >
-      <QRCode
-        value={variation.sku}
-        size={is60x40 ? 80 : 55}
-        level="M"
-        style={{ flexShrink: 0 }}
-      />
+      <QRCode value={variation.sku} size={s.qr} level="M" style={{ flexShrink: 0 }} />
       <div style={{ flex: 1, minWidth: 0, paddingLeft: "1.5mm" }}>
-        <div style={{ fontSize: is60x40 ? "7pt" : "5.5pt", fontWeight: "bold", lineHeight: 1.2, overflow: "hidden", maxHeight: is60x40 ? "8mm" : "6mm" }}>
-          {variation.productName}
-        </div>
-        <div style={{ fontSize: is60x40 ? "6pt" : "5pt", color: "#555", marginTop: "0.5mm" }}>
-          {variation.productColor}
-        </div>
-        <div style={{ fontSize: is60x40 ? "7pt" : "5.5pt", fontWeight: "bold", marginTop: "0.5mm" }}>
-          TAM: {variation.size}
-        </div>
-        <div style={{ fontSize: is60x40 ? "5.5pt" : "4.5pt", fontFamily: "monospace", marginTop: "0.5mm", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          {variation.sku}
-        </div>
+        <div style={{ fontSize: s.fs.name, fontWeight: "bold", lineHeight: 1.2, overflow: "hidden", maxHeight: s.maxH }}>{variation.productName}</div>
+        <div style={{ fontSize: s.fs.color, color: "#555", marginTop: "0.5mm" }}>{variation.productColor}</div>
+        <div style={{ fontSize: s.fs.size, fontWeight: "bold", marginTop: "0.5mm" }}>TAM: {variation.size}</div>
+        <div style={{ fontSize: s.fs.sku, fontFamily: "monospace", marginTop: "0.5mm", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{variation.sku}</div>
       </div>
     </div>
   );
@@ -109,67 +95,62 @@ export default function LabelsBatchPage() {
   }
 
   function handlePrint() {
-    const printContent = printRef.current;
-    if (!printContent) return;
+    if (!printRef.current) return;
+    const s = LABEL_SIZES[labelSize];
+    const [lw, lh] = labelSize.split("x");
+    const win = window.open("", "_blank");
+    if (!win) return;
 
-    const is60x40 = labelSize === "60x40";
-    const w = window.open("", "_blank");
-    if (!w) return;
+    const labelsHtml = selectedVariations.map(v => {
+      const svgEl = printRef.current?.querySelector<SVGElement>(`[data-sku="${CSS.escape(v.sku)}"] svg`);
+      const svgInner = svgEl?.outerHTML ?? "";
+      return `
+<div class="label">
+  ${svgInner}
+  <div class="info">
+    <div class="name">${v.productName.replace(/</g, "&lt;")}</div>
+    <div class="color">${v.productColor.replace(/</g, "&lt;")}</div>
+    <div class="size">TAM: ${v.size}</div>
+    <div class="sku">${v.sku}</div>
+  </div>
+</div>`;
+    }).join("\n");
 
-    w.document.write(`<!DOCTYPE html>
+    win.document.write(`<!DOCTYPE html>
 <html>
 <head>
-  <meta charset="UTF-8">
-  <title>Etiquetas — Galpão 27</title>
-  <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    @page {
-      size: A4 portrait;
-      margin: 5mm;
-    }
-    body { font-family: Arial, sans-serif; background: white; }
-    .labels-grid {
-      display: flex;
-      flex-wrap: wrap;
-      gap: ${is60x40 ? "2mm" : "1.5mm"};
-      align-content: flex-start;
-    }
-    .label-item {
-      background: white;
-      border: 1px solid #ccc;
-      display: flex;
-      align-items: center;
-      overflow: hidden;
-      page-break-inside: avoid;
-      break-inside: avoid;
-    }
-    .label-item svg { flex-shrink: 0; }
-    .label-info { padding-left: 1.5mm; flex: 1; min-width: 0; }
-    @media print {
-      body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    }
-  </style>
+<meta charset="UTF-8">
+<title>Etiquetas ${labelSize}mm — Galpão 27</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  @page { size: ${lw}mm ${lh}mm; margin: 0; }
+  body { font-family: Arial, sans-serif; background: white; width: ${lw}mm; }
+  .label {
+    width: ${lw}mm; height: ${lh}mm;
+    display: flex; align-items: center;
+    padding: ${s.pad};
+    gap: 1.5mm;
+    border: 1px solid #ccc;
+    overflow: hidden;
+    page-break-after: always;
+    break-after: page;
+  }
+  .label:last-child { page-break-after: avoid; break-after: avoid; }
+  .label svg { flex-shrink: 0; }
+  .info { flex: 1; min-width: 0; padding-left: 1mm; }
+  .name  { font-size: ${s.fs.name};  font-weight: bold; line-height: 1.2; max-height: ${s.maxH}; overflow: hidden; }
+  .color { font-size: ${s.fs.color}; color: #555; margin-top: 0.5mm; }
+  .size  { font-size: ${s.fs.size};  font-weight: bold; margin-top: 0.5mm; }
+  .sku   { font-size: ${s.fs.sku};   font-family: monospace; margin-top: 0.5mm; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+</style>
 </head>
 <body>
-  <div class="labels-grid">
-    ${selectedVariations.map(v => `
-      <div class="label-item" style="width:${labelSize.split('x')[0]}mm;height:${labelSize.split('x')[1]}mm;padding:${is60x40 ? '2' : '1.5'}mm;">
-        <svg width="${is60x40 ? 80 : 55}" height="${is60x40 ? 80 : 55}" viewBox="0 0 ${is60x40 ? 80 : 55} ${is60x40 ? 80 : 55}">
-          ${printRef.current?.querySelector(`[data-sku="${v.sku}"] svg`)?.innerHTML ?? ""}
-        </svg>
-        <div class="label-info">
-          <div style="font-size:${is60x40 ? '7' : '5.5'}pt;font-weight:bold;line-height:1.2;max-height:${is60x40 ? '8' : '6'}mm;overflow:hidden;">${v.productName}</div>
-          <div style="font-size:${is60x40 ? '6' : '5'}pt;color:#555;margin-top:0.5mm;">${v.productColor}</div>
-          <div style="font-size:${is60x40 ? '7' : '5.5'}pt;font-weight:bold;margin-top:0.5mm;">TAM: ${v.size}</div>
-          <div style="font-size:${is60x40 ? '5.5' : '4.5'}pt;font-family:monospace;margin-top:0.5mm;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${v.sku}</div>
-        </div>
-      </div>
-    `).join("")}
-  </div>
-  <script>window.onload=function(){window.print();window.onafterprint=function(){window.close();}}</script>
+${labelsHtml}
+<script>window.onload=function(){window.print();window.onafterprint=function(){window.close();}}<\/script>
 </body>
 </html>`);
-    w.document.close();
+    win.document.close();
   }
 
   const allFiltered = filtered.length > 0 && filtered.every(v => selected.has(v.id));
@@ -197,7 +178,7 @@ export default function LabelsBatchPage() {
       <div className="flex flex-wrap items-center gap-3 bg-card border border-border rounded-xl px-5 py-4">
         <div className="flex items-center gap-2">
           <span className="text-sm font-semibold text-white">Formato:</span>
-          {(["60x40", "50x25"] as LabelSize[]).map(s => (
+          {(["60x40", "50x25", "40x25"] as LabelSize[]).map(s => (
             <button key={s} onClick={() => setLabelSize(s)}
               className={`px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors ${
                 labelSize === s ? "bg-indigo-600 border-indigo-500 text-white" : "bg-background border-border text-muted-foreground hover:text-white"
