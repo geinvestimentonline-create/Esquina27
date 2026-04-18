@@ -308,8 +308,22 @@ function OrderDetail({ orderId }: { orderId: string }) {
           {printing
             ? <Loader2 size={14} className="animate-spin" />
             : <Printer size={14} />}
-          {printing ? "Buscando etiqueta..." : "Imprimir Etiqueta de Envio"}
+          {printing ? "Gerando..." : "Etiqueta Interna"}
         </Button>
+        <a
+          href={`https://app.tiny.com.br/pedidos#editar/${orderId}`}
+          target="_blank"
+          rel="noreferrer"
+        >
+          <Button
+            size="sm"
+            variant="outline"
+            className="gap-2 text-sky-300 border-sky-500/30 hover:bg-sky-500/10"
+          >
+            <ExternalLink size={14} />
+            Abrir no Tiny ERP
+          </Button>
+        </a>
       </div>
     </div>
   );
