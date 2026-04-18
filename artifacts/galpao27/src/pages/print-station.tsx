@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react";
-import { Printer, Package, CheckCircle, XCircle, Zap, RefreshCw } from "lucide-react";
+import { Printer, XCircle, Zap, RefreshCw, Keyboard, ScanLine, CheckCircle2, Package } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,7 +18,6 @@ interface FoundVariation {
 }
 
 function buildLabelHtml(v: FoundVariation): string {
-  const qrData = v.sku;
   return `<!DOCTYPE html>
 <html>
 <head>
@@ -29,12 +28,7 @@ function buildLabelHtml(v: FoundVariation): string {
     * { margin: 0; padding: 0; box-sizing: border-box; }
     @page { size: 60mm 40mm; margin: 0; }
     body { width: 60mm; height: 40mm; font-family: Arial, sans-serif; background: white; overflow: hidden; }
-    .label {
-      width: 60mm; height: 40mm;
-      display: flex; align-items: center;
-      padding: 2mm; gap: 2mm;
-      border: 1px solid #ccc;
-    }
+    .label { width: 60mm; height: 40mm; display: flex; align-items: center; padding: 2mm; gap: 2mm; border: 1px solid #ccc; }
     canvas { flex-shrink: 0; }
     .info { flex: 1; min-width: 0; }
     .name { font-size: 7pt; font-weight: bold; line-height: 1.2; max-height: 9mm; overflow: hidden; }
@@ -57,7 +51,7 @@ function buildLabelHtml(v: FoundVariation): string {
     </div>
   </div>
   <script>
-    QRCode.toCanvas(document.getElementById('qr'), '${qrData}', {
+    QRCode.toCanvas(document.getElementById('qr'), '${v.sku}', {
       width: 76, margin: 1, errorCorrectionLevel: 'M'
     }, function() {
       window.print();
@@ -70,101 +64,125 @@ function buildLabelHtml(v: FoundVariation): string {
 
 async function lookupVariation(code: string): Promise<FoundVariation | null> {
   const base = import.meta.env.BASE_URL.replace(/\/$/, "");
-
-  // Try exact scan endpoint first
-  const r1 = await fetch(`${base}/api/variations/scan?code=${encodeURIComponent(code)}`, {
-    credentials: "include",
-  });
+  const r1 = await fetch(`${base}/api/variations/scan?code=${encodeURIComponent(code)}`, { credentials: "include" });
   if (r1.ok) {
     const data = await r1.json();
     if (data && data.id) return data as FoundVariation;
   }
-
-  // Fallback: search endpoint
-  const r2 = await fetch(`${base}/api/variations?search=${encodeURIComponent(code)}&limit=5`, {
-    credentials: "include",
-  });
+  const r2 = await fetch(`${base}/api/variations?search=${encodeURIComponent(code)}&limit=5`, { credentials: "include" });
   if (r2.ok) {
     const list = await r2.json();
-    if (Array.isArray(list) && list.length === 1) return list[0] as FoundVariation;
-    if (Array.isArray(list) && list.length > 1) {
-      // Return first exact sku match or first result
+    if (Array.isArray(list) && list.length >= 1) {
       const exact = list.find((v: FoundVariation) => v.sku === code || v.externalSku === code);
       return (exact || list[0]) as FoundVariation;
     }
   }
-
   return null;
 }
+
+type Stage = "scanning" | "confirm" | "success" | "error";
 
 export default function PrintStationPage() {
   const [scanCode, setScanCode] = useState("");
   const [loading, setLoading] = useState(false);
-  const [lastPrinted, setLastPrinted] = useState<FoundVariation | null>(null);
-  const [printCount, setPrintCount] = useState(0);
+  const [stage, setStage] = useState<Stage>("scanning");
+  const [found, setFound] = useState<FoundVariation | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [printCount, setPrintCount] = useState(0);
+  const [inputMode, setInputMode] = useState<"scanner" | "manual">("scanner");
+
   const inputRef = useRef<HTMLInputElement>(null);
+  const confirmBtnRef = useRef<HTMLButtonElement>(null);
   const { toast } = useToast();
 
-  // Keep input focused always
-  const refocusInput = useCallback(() => {
-    setTimeout(() => inputRef.current?.focus(), 120);
+  const refocusScan = useCallback(() => {
+    setTimeout(() => inputRef.current?.focus(), 150);
   }, []);
 
-  useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
+  useEffect(() => { inputRef.current?.focus(); }, []);
 
-  // Click anywhere on page refocuses scanner input
+  // Click background refocuses input when in scanning stage
   useEffect(() => {
     const handler = (e: MouseEvent) => {
-      if ((e.target as HTMLElement)?.tagName !== "BUTTON") {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag !== "BUTTON" && tag !== "INPUT" && stage === "scanning") {
         inputRef.current?.focus();
       }
     };
     document.addEventListener("click", handler);
     return () => document.removeEventListener("click", handler);
-  }, []);
+  }, [stage]);
 
-  const handleScan = async (e: React.FormEvent) => {
+  // When confirm stage, focus confirm button so Enter triggers print
+  useEffect(() => {
+    if (stage === "confirm") {
+      setTimeout(() => confirmBtnRef.current?.focus(), 100);
+    }
+  }, [stage]);
+
+  // Success: auto-return to scanning after 1.5s
+  useEffect(() => {
+    if (stage === "success") {
+      const t = setTimeout(() => {
+        setStage("scanning");
+        refocusScan();
+      }, 1500);
+      return () => clearTimeout(t);
+    }
+  }, [stage, refocusScan]);
+
+  const handleLookup = async (e: React.FormEvent) => {
     e.preventDefault();
     const code = scanCode.trim();
     if (!code) return;
     setScanCode("");
     setErrorCode(null);
     setLoading(true);
-
     try {
       const variation = await lookupVariation(code);
       if (!variation) {
         setErrorCode(code);
-        toast({ title: "Produto não encontrado", description: `Código: ${code}`, variant: "destructive" });
-        refocusInput();
+        setStage("error");
         return;
       }
-
-      // Open print window
-      const w = window.open("", "_blank", "width=400,height=300");
-      if (!w) {
-        toast({ title: "Erro", description: "Pop-up bloqueado. Permita pop-ups para esta página.", variant: "destructive" });
-        refocusInput();
-        return;
-      }
-      w.document.write(buildLabelHtml(variation));
-      w.document.close();
-
-      setLastPrinted(variation);
-      setPrintCount(c => c + 1);
+      setFound(variation);
+      setStage("confirm");
     } catch {
-      toast({ title: "Erro de conexão", description: "Verifique a rede e tente novamente.", variant: "destructive" });
+      toast({ title: "Erro de conexão", description: "Verifique a rede.", variant: "destructive" });
     } finally {
       setLoading(false);
-      refocusInput();
     }
   };
 
+  const handlePrint = () => {
+    if (!found) return;
+    const w = window.open("", "_blank", "width=400,height=300");
+    if (!w) {
+      toast({ title: "Pop-up bloqueado", description: "Permita pop-ups para esta página.", variant: "destructive" });
+      return;
+    }
+    w.document.write(buildLabelHtml(found));
+    w.document.close();
+    setPrintCount(c => c + 1);
+    setStage("success");
+  };
+
+  const handleCancel = () => {
+    setFound(null);
+    setStage("scanning");
+    refocusScan();
+  };
+
+  const handleErrorDismiss = () => {
+    setStage("scanning");
+    setErrorCode(null);
+    refocusScan();
+  };
+
   return (
-    <div className="p-6 max-w-2xl mx-auto space-y-6">
+    <div className="p-6 max-w-2xl mx-auto space-y-5">
+
+      {/* Header */}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-white flex items-center gap-2">
@@ -172,155 +190,234 @@ export default function PrintStationPage() {
             Estação de Expedição
           </h1>
           <p className="text-muted-foreground text-sm mt-0.5">
-            Bipe o produto — a etiqueta imprime automaticamente
+            Bipe ou digite o código — confirme a foto — imprima
           </p>
         </div>
         {printCount > 0 && (
-          <Badge className="bg-orange-500/20 text-orange-300 border-orange-500/30 text-base px-4 py-1.5">
-            {printCount} {printCount === 1 ? "etiqueta" : "etiquetas"} impressas
-          </Badge>
+          <div className="flex items-center gap-2">
+            <Badge className="bg-orange-500/20 text-orange-300 border-orange-500/30 text-sm px-3 py-1">
+              {printCount} {printCount === 1 ? "etiqueta" : "etiquetas"}
+            </Badge>
+            <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-white h-7 px-2"
+              onClick={() => { setPrintCount(0); setFound(null); setStage("scanning"); refocusScan(); }}>
+              <RefreshCw size={12} />
+            </Button>
+          </div>
         )}
       </div>
 
-      {/* Scanner input */}
-      <Card className="border-orange-500/30 bg-orange-500/5">
-        <CardContent className="pt-5 pb-5">
-          <form onSubmit={handleScan} className="space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="relative flex-1">
-                <input
-                  ref={inputRef}
-                  type="text"
-                  value={scanCode}
-                  onChange={e => setScanCode(e.target.value)}
-                  placeholder="Aguardando leitura do código de barras..."
-                  autoComplete="off"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  className="w-full bg-background border border-input rounded-md px-4 py-3 text-base font-mono focus:outline-none focus:ring-2 focus:ring-orange-500/50 placeholder:text-muted-foreground/50"
-                  disabled={loading}
-                />
-                {loading && (
-                  <div className="absolute right-3 top-1/2 -translate-y-1/2">
-                    <RefreshCw size={18} className="animate-spin text-orange-400" />
-                  </div>
-                )}
-              </div>
-              <Button
-                type="submit"
-                disabled={!scanCode.trim() || loading}
-                className="bg-orange-600 hover:bg-orange-700 text-white px-5 py-3 h-auto"
+      {/* ── STAGE: SCANNING ── */}
+      {(stage === "scanning" || stage === "error") && (
+        <Card className={`border-2 transition-colors ${stage === "error" ? "border-red-500/40 bg-red-500/5" : "border-orange-500/30 bg-orange-500/5"}`}>
+          <CardContent className="pt-5 pb-5 space-y-4">
+
+            {/* Mode toggle */}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => { setInputMode("scanner"); refocusScan(); }}
+                className={`flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full border transition-colors ${inputMode === "scanner" ? "bg-orange-500/20 border-orange-500/40 text-orange-300" : "border-border text-muted-foreground hover:text-white"}`}
               >
-                <Printer size={18} />
-              </Button>
+                <ScanLine size={13} /> Scanner
+              </button>
+              <button
+                type="button"
+                onClick={() => { setInputMode("manual"); refocusScan(); }}
+                className={`flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full border transition-colors ${inputMode === "manual" ? "bg-blue-500/20 border-blue-500/40 text-blue-300" : "border-border text-muted-foreground hover:text-white"}`}
+              >
+                <Keyboard size={13} /> Digitar manualmente
+              </button>
             </div>
-            <p className="text-xs text-muted-foreground text-center">
-              O leitor de código de barras envia automaticamente — não precisa clicar
-            </p>
-          </form>
-        </CardContent>
-      </Card>
 
-      {/* Status: erro */}
-      {errorCode && !loading && (
-        <Card className="border-red-500/30 bg-red-500/5">
-          <CardContent className="pt-4 pb-4">
-            <div className="flex items-center gap-3">
-              <XCircle size={20} className="text-red-400 flex-shrink-0" />
-              <div>
-                <p className="text-red-300 font-medium text-sm">Produto não encontrado</p>
-                <p className="text-muted-foreground text-xs mt-0.5 font-mono">{errorCode}</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Status: último impresso */}
-      {lastPrinted && !loading && !errorCode && (
-        <Card className="border-green-500/30 bg-green-500/5">
-          <CardContent className="pt-4 pb-4">
-            <div className="flex items-center gap-3">
-              <CheckCircle size={20} className="text-green-400 flex-shrink-0" />
-              <div className="flex-1 min-w-0">
-                <p className="text-green-300 font-medium text-sm">Etiqueta enviada para impressão</p>
-                <p className="text-white font-semibold text-base mt-0.5 truncate">{lastPrinted.productName}</p>
-                <div className="flex items-center gap-3 mt-1 flex-wrap">
-                  <span className="text-muted-foreground text-xs">{lastPrinted.productColor}</span>
-                  <span className="text-xs font-bold text-orange-300">TAM {lastPrinted.size}</span>
-                  <span className="text-xs font-mono text-muted-foreground">{lastPrinted.sku}</span>
-                  {lastPrinted.externalSku && (
-                    <span className="text-xs text-muted-foreground/70 font-mono">Shopee: {lastPrinted.externalSku}</span>
+            <form onSubmit={handleLookup} className="space-y-2">
+              <div className="flex gap-3">
+                <div className="relative flex-1">
+                  <input
+                    ref={inputRef}
+                    type="text"
+                    value={scanCode}
+                    onChange={e => setScanCode(e.target.value)}
+                    placeholder={inputMode === "scanner" ? "Aguardando leitura do código de barras..." : "Digite o SKU ou código do produto..."}
+                    autoComplete="off"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    className="w-full bg-background border border-input rounded-md px-4 py-3 text-base font-mono focus:outline-none focus:ring-2 focus:ring-orange-500/40 placeholder:text-muted-foreground/50"
+                    disabled={loading}
+                  />
+                  {loading && (
+                    <div className="absolute right-3 top-1/2 -translate-y-1/2">
+                      <RefreshCw size={16} className="animate-spin text-orange-400" />
+                    </div>
                   )}
                 </div>
+                {inputMode === "manual" && (
+                  <Button
+                    type="submit"
+                    disabled={!scanCode.trim() || loading}
+                    className="bg-orange-600 hover:bg-orange-700 text-white px-5 h-auto"
+                  >
+                    Buscar
+                  </Button>
+                )}
               </div>
-              {lastPrinted.productImageUrl && (
-                <img
-                  src={lastPrinted.productImageUrl}
-                  alt=""
-                  className="w-14 h-14 object-cover rounded-md flex-shrink-0 opacity-80"
-                />
+              {inputMode === "scanner" && (
+                <p className="text-xs text-muted-foreground text-center">
+                  O leitor envia automaticamente — mantenha o cursor aqui
+                </p>
               )}
-            </div>
+            </form>
+
+            {/* Error inline */}
+            {stage === "error" && errorCode && (
+              <div className="flex items-center justify-between bg-red-500/10 border border-red-500/30 rounded-lg px-4 py-3">
+                <div className="flex items-center gap-2">
+                  <XCircle size={16} className="text-red-400" />
+                  <div>
+                    <p className="text-red-300 text-sm font-medium">Produto não encontrado</p>
+                    <p className="text-muted-foreground text-xs font-mono mt-0.5">{errorCode}</p>
+                  </div>
+                </div>
+                <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-white h-7" onClick={handleErrorDismiss}>
+                  Tentar novamente
+                </Button>
+              </div>
+            )}
           </CardContent>
         </Card>
       )}
 
-      {/* Instruções */}
-      {!lastPrinted && !errorCode && (
-        <Card className="border-card-border">
-          <CardContent className="pt-5 pb-5 space-y-3">
-            <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-              <Zap size={15} className="text-yellow-400" /> Como usar
-            </h3>
-            <ol className="space-y-2 text-sm text-muted-foreground list-none">
-              {[
-                "Conecte o leitor de código de barras ao computador via USB",
-                "Esta página fica aberta — mantenha o foco aqui",
-                "Bipe o código do produto na etiqueta ou na embalagem",
-                "A janela de impressão abre automaticamente",
-                "Pressione Enter ou clique em Imprimir para confirmar",
-                "Pronto — bipe o próximo produto",
-              ].map((step, i) => (
-                <li key={i} className="flex items-start gap-2.5">
-                  <span className="flex-shrink-0 w-5 h-5 rounded-full bg-orange-500/20 text-orange-300 text-xs font-bold flex items-center justify-center mt-0.5">
-                    {i + 1}
+      {/* ── STAGE: CONFIRM ── */}
+      {stage === "confirm" && found && (
+        <Card className="border-2 border-yellow-500/40 bg-yellow-500/5 overflow-hidden">
+          <CardContent className="p-0">
+
+            {/* Product photo — large */}
+            <div className="relative w-full bg-black/20" style={{ height: found.productImageUrl ? 240 : 80 }}>
+              {found.productImageUrl ? (
+                <img
+                  src={found.productImageUrl}
+                  alt={found.productName}
+                  className="w-full h-full object-contain"
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center">
+                  <Package size={40} className="text-muted-foreground/30" />
+                </div>
+              )}
+              <div className="absolute top-3 left-3">
+                <Badge className="bg-yellow-500/80 text-yellow-900 border-0 text-xs font-bold">
+                  ⚠ Confirme antes de imprimir
+                </Badge>
+              </div>
+            </div>
+
+            {/* Product info */}
+            <div className="p-5 space-y-4">
+              <div>
+                <p className="text-white text-xl font-bold leading-tight">{found.productName}</p>
+                <p className="text-muted-foreground text-sm mt-1">{found.productColor}</p>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <span className="bg-orange-500/20 text-orange-200 border border-orange-500/30 text-sm font-bold px-3 py-1 rounded-full">
+                  TAM {found.size}
+                </span>
+                <span className="bg-background border border-border text-muted-foreground text-xs font-mono px-3 py-1 rounded-full">
+                  {found.sku}
+                </span>
+                {found.externalSku && (
+                  <span className="bg-background border border-border text-muted-foreground/70 text-xs font-mono px-3 py-1 rounded-full">
+                    Shopee: {found.externalSku}
                   </span>
-                  {step}
-                </li>
-              ))}
-            </ol>
-            <div className="mt-3 p-3 rounded-md bg-blue-500/10 border border-blue-500/20 text-xs text-blue-300 space-y-1">
-              <p className="font-semibold">Dica para impressão sem diálogo (Chrome):</p>
-              <p>Acesse <span className="font-mono">chrome://settings/printing</span> → ative "Usar impressora padrão sem confirmar". Assim basta bipar e a etiqueta imprime direto.</p>
+                )}
+                <span className={`text-xs px-3 py-1 rounded-full border ${found.quantity > 5 ? "bg-green-500/10 border-green-500/30 text-green-300" : found.quantity > 0 ? "bg-amber-500/10 border-amber-500/30 text-amber-300" : "bg-red-500/10 border-red-500/30 text-red-300"}`}>
+                  Estoque: {found.quantity}
+                </span>
+              </div>
+
+              <div className="flex gap-3 pt-1">
+                <Button
+                  ref={confirmBtnRef}
+                  onClick={handlePrint}
+                  className="flex-1 bg-orange-600 hover:bg-orange-700 text-white font-bold h-12 text-base"
+                >
+                  <Printer size={18} className="mr-2" /> Imprimir etiqueta
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={handleCancel}
+                  className="px-5 h-12 border-border text-muted-foreground hover:text-white"
+                >
+                  Cancelar
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground text-center">
+                Pressione <kbd className="bg-muted px-1.5 py-0.5 rounded text-xs font-mono">Enter</kbd> para imprimir ou <kbd className="bg-muted px-1.5 py-0.5 rounded text-xs font-mono">Esc</kbd> para cancelar
+              </p>
             </div>
           </CardContent>
         </Card>
       )}
 
-      {/* Botão reiniciar contagem */}
-      {printCount > 0 && (
-        <div className="flex justify-center">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="text-muted-foreground hover:text-white"
-            onClick={() => { setPrintCount(0); setLastPrinted(null); setErrorCode(null); refocusInput(); }}
-          >
-            <RefreshCw size={13} className="mr-1.5" /> Reiniciar contagem
-          </Button>
-        </div>
+      {/* ── STAGE: SUCCESS ── */}
+      {stage === "success" && found && (
+        <Card className="border-2 border-green-500/40 bg-green-500/5">
+          <CardContent className="pt-5 pb-5">
+            <div className="flex items-center gap-4">
+              <div className="relative flex-shrink-0">
+                {found.productImageUrl ? (
+                  <img src={found.productImageUrl} alt="" className="w-20 h-20 object-cover rounded-lg" />
+                ) : (
+                  <div className="w-20 h-20 bg-green-500/10 rounded-lg flex items-center justify-center">
+                    <CheckCircle2 size={32} className="text-green-400" />
+                  </div>
+                )}
+                <div className="absolute -top-2 -right-2 bg-green-500 rounded-full p-0.5">
+                  <CheckCircle2 size={16} className="text-white" />
+                </div>
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-green-300 text-sm font-medium">Etiqueta enviada!</p>
+                <p className="text-white font-bold text-lg leading-tight truncate">{found.productName}</p>
+                <p className="text-orange-300 font-semibold text-sm mt-0.5">TAM {found.size} · {found.productColor}</p>
+                <p className="text-muted-foreground text-xs font-mono mt-1">{found.sku}</p>
+              </div>
+            </div>
+            <p className="text-center text-xs text-muted-foreground mt-3 animate-pulse">
+              Voltando ao scanner...
+            </p>
+          </CardContent>
+        </Card>
       )}
 
-      {/* Foto do produto em destaque se existir */}
-      {lastPrinted?.productImageUrl && (
-        <div className="flex justify-center opacity-30">
-          <img
-            src={lastPrinted.productImageUrl}
-            alt=""
-            className="w-32 h-32 object-cover rounded-xl"
-          />
-        </div>
+      {/* Instruções iniciais */}
+      {stage === "scanning" && !errorCode && printCount === 0 && (
+        <Card className="border-card-border">
+          <CardContent className="pt-4 pb-4 space-y-3">
+            <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+              <Zap size={14} className="text-yellow-400" /> Como funciona
+            </h3>
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                { n: 1, t: "Bipe o código ou selecione \"Digitar manualmente\"" },
+                { n: 2, t: "A foto do produto aparece para você confirmar" },
+                { n: 3, t: "Pressione Enter ou clique em Imprimir" },
+                { n: 4, t: "Etiqueta imprime — pronto para o próximo" },
+              ].map(({ n, t }) => (
+                <div key={n} className="flex items-start gap-2 bg-background/50 rounded-lg p-3">
+                  <span className="flex-shrink-0 w-5 h-5 rounded-full bg-orange-500/20 text-orange-300 text-xs font-bold flex items-center justify-center mt-0.5">
+                    {n}
+                  </span>
+                  <p className="text-xs text-muted-foreground leading-snug">{t}</p>
+                </div>
+              ))}
+            </div>
+            <div className="p-3 rounded-md bg-blue-500/10 border border-blue-500/20 text-xs text-blue-300">
+              <span className="font-semibold">Chrome sem diálogo: </span>
+              Acesse <span className="font-mono">chrome://settings/printing</span> → ative impressão automática na impressora padrão.
+            </div>
+          </CardContent>
+        </Card>
       )}
     </div>
   );
