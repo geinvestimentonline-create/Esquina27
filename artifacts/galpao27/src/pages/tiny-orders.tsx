@@ -251,29 +251,36 @@ export default function TinyOrdersPage() {
   const [pagina, setPagina] = useState(1);
   const [nomeInput, setNomeInput] = useState("");
   const [nome, setNome] = useState("");
+  const [numeroInput, setNumeroInput] = useState("");
+  const [numero, setNumero] = useState("");
   const [dataInicial, setDataInicial] = useState(defaultDateInicial);
   const [dataFinal, setDataFinal] = useState(defaultDateFinal);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const debounceNumRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => {
-      setNome(nomeInput);
-      setPagina(1);
-    }, 500);
+    debounceRef.current = setTimeout(() => { setNome(nomeInput); setPagina(1); }, 500);
     return () => { if (debounceRef.current) clearTimeout(debounceRef.current); };
   }, [nomeInput]);
+
+  useEffect(() => {
+    if (debounceNumRef.current) clearTimeout(debounceNumRef.current);
+    debounceNumRef.current = setTimeout(() => { setNumero(numeroInput); setPagina(1); }, 500);
+    return () => { if (debounceNumRef.current) clearTimeout(debounceNumRef.current); };
+  }, [numeroInput]);
 
   const { data, isLoading, error, refetch, isFetching } = useQuery<{
     orders: TinyOrder[];
     pagina: number;
     numPaginas: number;
   }>({
-    queryKey: ["tiny-orders", situacao, pagina, nome, dataInicial, dataFinal],
+    queryKey: ["tiny-orders", situacao, pagina, nome, numero, dataInicial, dataFinal],
     queryFn: async () => {
       const params = new URLSearchParams({ pagina: String(pagina) });
       if (situacao) params.set("situacao", situacao);
       if (nome) params.set("nome", nome);
+      if (numero) params.set("numero", numero);
       if (dataInicial) params.set("dataInicial", toTinyDate(dataInicial));
       if (dataFinal) params.set("dataFinal", toTinyDate(dataFinal));
       const r = await fetch(`/api/tiny/orders?${params}`, { credentials: "include" });
@@ -313,23 +320,44 @@ export default function TinyOrdersPage() {
 
       {/* Search + Date filters */}
       <div className="space-y-3">
-        {/* Customer name search */}
-        <div className="relative">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            placeholder="Buscar por nome do cliente..."
-            value={nomeInput}
-            onChange={e => setNomeInput(e.target.value)}
-            className="pl-8 pr-8 bg-background"
-          />
-          {nomeInput && (
-            <button
-              onClick={() => { setNomeInput(""); setNome(""); }}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-white transition-colors"
-            >
-              <X size={14} />
-            </button>
-          )}
+        {/* Search fields row */}
+        <div className="flex gap-2">
+          {/* Customer name search */}
+          <div className="relative flex-1">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              placeholder="Nome do cliente..."
+              value={nomeInput}
+              onChange={e => setNomeInput(e.target.value)}
+              className="pl-8 pr-8 bg-background"
+            />
+            {nomeInput && (
+              <button
+                onClick={() => { setNomeInput(""); setNome(""); }}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-white transition-colors"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+          {/* Order number search */}
+          <div className="relative w-44">
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-xs font-mono">#</span>
+            <Input
+              placeholder="Nº do pedido..."
+              value={numeroInput}
+              onChange={e => setNumeroInput(e.target.value)}
+              className="pl-7 pr-8 bg-background font-mono"
+            />
+            {numeroInput && (
+              <button
+                onClick={() => { setNumeroInput(""); setNumero(""); }}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-white transition-colors"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Date range */}

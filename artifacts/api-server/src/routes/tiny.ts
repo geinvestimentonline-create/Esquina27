@@ -68,6 +68,7 @@ router.get("/tiny/orders", requireAuth, async (req, res): Promise<void> => {
   const situacao = String(req.query.situacao ?? "");
   const pagina = String(req.query.pagina ?? "1");
   const nome = String(req.query.nome ?? "");
+  const numero = String(req.query.numero ?? "");
   const dataInicial = String(req.query.dataInicial ?? "");
   const dataFinal = String(req.query.dataFinal ?? "");
 
@@ -75,6 +76,7 @@ router.get("/tiny/orders", requireAuth, async (req, res): Promise<void> => {
     const params: Record<string, string> = { pagina };
     if (situacao) params.situacao = situacao;
     if (nome) params.nome = nome;
+    if (numero) params.numero = numero;
     if (dataInicial) params.dataInicial = dataInicial;
     if (dataFinal) params.dataFinal = dataFinal;
 
