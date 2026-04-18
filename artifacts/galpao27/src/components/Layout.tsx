@@ -57,6 +57,7 @@ interface NavItem {
 
 const navItems: NavItem[] = [
   { label: "Dashboard", href: "/", icon: <LayoutDashboard size={18} /> },
+  { label: "Tarefas do Time", href: "/tasks", icon: <ListTodo size={18} /> },
   { label: "Scanner Rápido", href: "/scan", icon: <ScanLine size={18} />, permission: "quickScan" },
   { label: "Scanner Câmera", href: "/camera-scan", icon: <Camera size={18} />, permission: "cameraScan" },
   { label: "Estoque", href: "/inventory", icon: <ClipboardList size={18} />, permission: "stockConsultation" },
@@ -64,7 +65,6 @@ const navItems: NavItem[] = [
   { label: "Movimentação", href: "/movements", icon: <PackagePlus size={18} />, permission: "manualMovement" },
   { label: "Cadastro", href: "/products", icon: <Package size={18} />, permission: "productRegistration" },
   { label: "Histórico", href: "/history", icon: <History size={18} /> },
-  { label: "Tarefas do Time", href: "/tasks", icon: <ListTodo size={18} /> },
   { label: "Faturamento", href: "/billing", icon: <Receipt size={18} />, masterOnly: true },
   { label: "Precificação", href: "/pricing", icon: <Calculator size={18} />, masterOnly: true },
   { label: "Alertas", href: "/alerts", icon: <AlertTriangle size={18} /> },
