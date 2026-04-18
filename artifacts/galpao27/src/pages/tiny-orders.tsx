@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import {
   ShoppingBag,
@@ -16,7 +17,28 @@ import {
   AlertCircle,
   Loader2,
   Search,
+  CalendarRange,
+  X,
 } from "lucide-react";
+
+function toHtmlDate(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+
+function toTinyDate(htmlDate: string): string {
+  const [y, m, dd] = htmlDate.split("-");
+  return `${dd}/${m}/${y}`;
+}
+
+function defaultDateInicial(): string {
+  const d = new Date();
+  d.setDate(d.getDate() - 90);
+  return toHtmlDate(d);
+}
+
+function defaultDateFinal(): string {
+  return toHtmlDate(new Date());
+}
 
 const SITUACOES = [
   { value: "", label: "Todos" },
@@ -225,18 +247,35 @@ function OrderCard({ order }: { order: TinyOrder }) {
 
 export default function TinyOrdersPage() {
   const { toast } = useToast();
-  const [situacao, setSituacao] = useState("pronto_envio");
+  const [situacao, setSituacao] = useState("");
   const [pagina, setPagina] = useState(1);
+  const [nomeInput, setNomeInput] = useState("");
+  const [nome, setNome] = useState("");
+  const [dataInicial, setDataInicial] = useState(defaultDateInicial);
+  const [dataFinal, setDataFinal] = useState(defaultDateFinal);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => {
+      setNome(nomeInput);
+      setPagina(1);
+    }, 500);
+    return () => { if (debounceRef.current) clearTimeout(debounceRef.current); };
+  }, [nomeInput]);
 
   const { data, isLoading, error, refetch, isFetching } = useQuery<{
     orders: TinyOrder[];
     pagina: number;
     numPaginas: number;
   }>({
-    queryKey: ["tiny-orders", situacao, pagina],
+    queryKey: ["tiny-orders", situacao, pagina, nome, dataInicial, dataFinal],
     queryFn: async () => {
       const params = new URLSearchParams({ pagina: String(pagina) });
       if (situacao) params.set("situacao", situacao);
+      if (nome) params.set("nome", nome);
+      if (dataInicial) params.set("dataInicial", toTinyDate(dataInicial));
+      if (dataFinal) params.set("dataFinal", toTinyDate(dataFinal));
       const r = await fetch(`/api/tiny/orders?${params}`, { credentials: "include" });
       if (!r.ok) { const e = await r.json(); throw new Error(e.error ?? "Erro"); }
       return r.json();
@@ -270,6 +309,53 @@ export default function TinyOrdersPage() {
           <RefreshCw size={14} className={isFetching ? "animate-spin" : ""} />
           Atualizar
         </Button>
+      </div>
+
+      {/* Search + Date filters */}
+      <div className="space-y-3">
+        {/* Customer name search */}
+        <div className="relative">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            placeholder="Buscar por nome do cliente..."
+            value={nomeInput}
+            onChange={e => setNomeInput(e.target.value)}
+            className="pl-8 pr-8 bg-background"
+          />
+          {nomeInput && (
+            <button
+              onClick={() => { setNomeInput(""); setNome(""); }}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-white transition-colors"
+            >
+              <X size={14} />
+            </button>
+          )}
+        </div>
+
+        {/* Date range */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <CalendarRange size={14} className="text-muted-foreground shrink-0" />
+          <span className="text-xs text-muted-foreground">De</span>
+          <input
+            type="date"
+            value={dataInicial}
+            onChange={e => { setDataInicial(e.target.value); setPagina(1); }}
+            className="text-xs bg-background border border-border rounded-md px-2 py-1.5 text-foreground focus:outline-none focus:ring-1 focus:ring-orange-500/50"
+          />
+          <span className="text-xs text-muted-foreground">até</span>
+          <input
+            type="date"
+            value={dataFinal}
+            onChange={e => { setDataFinal(e.target.value); setPagina(1); }}
+            className="text-xs bg-background border border-border rounded-md px-2 py-1.5 text-foreground focus:outline-none focus:ring-1 focus:ring-orange-500/50"
+          />
+          <button
+            onClick={() => { setDataInicial(defaultDateInicial()); setDataFinal(defaultDateFinal()); setPagina(1); }}
+            className="text-xs text-muted-foreground hover:text-orange-300 transition-colors underline-offset-2 hover:underline"
+          >
+            últimos 90 dias
+          </button>
+        </div>
       </div>
 
       {/* Status filter */}

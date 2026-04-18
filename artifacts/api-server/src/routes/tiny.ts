@@ -67,10 +67,16 @@ router.get("/tiny/orders", requireAuth, async (req, res): Promise<void> => {
   }
   const situacao = String(req.query.situacao ?? "");
   const pagina = String(req.query.pagina ?? "1");
+  const nome = String(req.query.nome ?? "");
+  const dataInicial = String(req.query.dataInicial ?? "");
+  const dataFinal = String(req.query.dataFinal ?? "");
 
   try {
     const params: Record<string, string> = { pagina };
     if (situacao) params.situacao = situacao;
+    if (nome) params.nome = nome;
+    if (dataInicial) params.dataInicial = dataInicial;
+    if (dataFinal) params.dataFinal = dataFinal;
 
     const data = await tinyGet("pedidos.pesquisa.php", params);
     const retorno = data?.retorno;
