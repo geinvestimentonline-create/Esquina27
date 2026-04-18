@@ -28,6 +28,7 @@ import LookupPage from "@/pages/lookup";
 import LabelsBatchPage from "@/pages/labels-batch";
 import MobilePage from "@/pages/mobile";
 import TasksPage from "@/pages/tasks";
+import PickingPage from "@/pages/picking";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -140,6 +141,9 @@ function AppRoutes() {
         <Route path="/settings" component={SettingsPage} />
         <Route path="/users">
           <Guard masterOnly><UsersPage /></Guard>
+        </Route>
+        <Route path="/picking">
+          <Guard masterOnly><PickingPage /></Guard>
         </Route>
         <Route path="/master-products">
           <Guard masterOnly><MasterProductsPage /></Guard>

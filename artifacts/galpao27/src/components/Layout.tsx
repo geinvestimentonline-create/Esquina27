@@ -28,6 +28,7 @@ import {
   Tag,
   Smartphone,
   ListTodo,
+  ScanBarcode,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -65,6 +66,7 @@ const navItems: NavItem[] = [
   { label: "Movimentação", href: "/movements", icon: <PackagePlus size={18} />, permission: "manualMovement" },
   { label: "Cadastro", href: "/products", icon: <Package size={18} />, permission: "productRegistration" },
   { label: "Histórico", href: "/history", icon: <History size={18} /> },
+  { label: "Separações", href: "/picking", icon: <ScanBarcode size={18} />, masterOnly: true },
   { label: "Faturamento", href: "/billing", icon: <Receipt size={18} />, masterOnly: true },
   { label: "Precificação", href: "/pricing", icon: <Calculator size={18} />, masterOnly: true },
   { label: "Alertas", href: "/alerts", icon: <AlertTriangle size={18} /> },

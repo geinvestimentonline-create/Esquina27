@@ -13,6 +13,7 @@ import ordersRouter from "./orders";
 import pricingRouter from "./pricing";
 import visionRouter from "./vision";
 import tasksRouter from "./tasks";
+import pickingRouter from "./picking";
 const router: IRouter = Router();
 
 router.use(healthRouter);
@@ -29,5 +30,6 @@ router.use(historyRouter);
 router.use(skuLinksRouter);
 router.use(visionRouter);
 router.use(tasksRouter);
+router.use(pickingRouter);
 
 export default router;
