@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, useLocation } from "wouter";
 import { useLogout } from "@workspace/api-client-react";
 import { useAuth } from "@/contexts/AuthContext";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, useQuery } from "@tanstack/react-query";
 import {
   LayoutDashboard,
   ScanLine,
@@ -85,6 +85,19 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   const logout = useLogout();
   const queryClient = useQueryClient();
 
+  const { data: pendingTaskCount = 0 } = useQuery<number>({
+    queryKey: ["pending-task-count", user?.id],
+    queryFn: async () => {
+      const res = await fetch("/api/tasks", { credentials: "include" });
+      if (!res.ok) return 0;
+      const tasks: { completed: boolean }[] = await res.json();
+      return tasks.filter(t => !t.completed).length;
+    },
+    enabled: !!user,
+    refetchInterval: 20000,
+    staleTime: 15000,
+  });
+
   const handleLogout = async () => {
     await logout.mutateAsync({});
     queryClient.clear();
@@ -103,6 +116,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     if (!isVisible(item)) return null;
     const locked = isLocked(item);
     const active = location === item.href || (item.href !== "/" && location.startsWith(item.href));
+    const isTasksItem = item.href === "/tasks";
 
     const content = (
       <div
@@ -116,7 +130,12 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         data-testid={`nav-${item.href.replace("/", "") || "dashboard"}`}
       >
         <span className="flex-shrink-0">{item.icon}</span>
-        <span className="truncate">{item.label}</span>
+        <span className="truncate flex-1">{item.label}</span>
+        {isTasksItem && pendingTaskCount > 0 && (
+          <span className="ml-auto flex-shrink-0 min-w-[20px] h-5 px-1.5 rounded-full bg-red-500 text-white text-xs font-bold flex items-center justify-center leading-none">
+            {pendingTaskCount > 99 ? "99+" : pendingTaskCount}
+          </span>
+        )}
         {locked && <Lock size={12} className="ml-auto flex-shrink-0" />}
       </div>
     );
