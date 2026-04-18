@@ -270,35 +270,63 @@ export default function TinyOrdersPage() {
     return () => { if (debounceNumRef.current) clearTimeout(debounceNumRef.current); };
   }, [numeroInput]);
 
-  const { data, isLoading, error, refetch, isFetching } = useQuery<{
-    orders: TinyOrder[];
-    pagina: number;
-    numPaginas: number;
-  }>({
-    queryKey: ["tiny-orders", situacao, pagina, nome, numero, dataInicial, dataFinal],
-    queryFn: async () => {
-      const params = new URLSearchParams({ pagina: String(pagina) });
-      if (situacao) params.set("situacao", situacao);
-      if (dataInicial) params.set("dataInicial", toTinyDate(dataInicial));
-      if (dataFinal) params.set("dataFinal", toTinyDate(dataFinal));
-      // nome e numero filtrados localmente — API do Tiny tem match inconsistente
-      const r = await fetch(`/api/tiny/orders?${params}`, { credentials: "include" });
-      if (!r.ok) { const e = await r.json(); throw new Error(e.error ?? "Erro"); }
-      return r.json();
-    },
-    staleTime: 30_000,
-  });
-
-  const allOrders = data?.orders ?? [];
-  const numPaginas = data?.numPaginas ?? 1;
+  const termNome = nomeInput.trim();
+  const termNumero = numeroInput.trim();
+  const isSearching = !!(nome.trim() || numero.trim());
 
   const normalizar = (s: string) =>
     (s ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 
-  const termNome = nomeInput.trim();
-  const termNumero = numeroInput.trim();
+  async function fetchPage(p: number) {
+    const params = new URLSearchParams({ pagina: String(p) });
+    if (situacao) params.set("situacao", situacao);
+    if (dataInicial) params.set("dataInicial", toTinyDate(dataInicial));
+    if (dataFinal) params.set("dataFinal", toTinyDate(dataFinal));
+    const r = await fetch(`/api/tiny/orders?${params}`, { credentials: "include" });
+    if (!r.ok) { const e = await r.json(); throw new Error(e.error ?? "Erro"); }
+    return r.json() as Promise<{ orders: TinyOrder[]; pagina: number; numPaginas: number }>;
+  }
 
-  const orders = allOrders.filter(o => {
+  const { data: searchData, isLoading: searchLoading, error: searchError, refetch: searchRefetch, isFetching: searchFetching } = useQuery<TinyOrder[]>({
+    queryKey: ["tiny-orders-search", situacao, nome, numero, dataInicial, dataFinal],
+    queryFn: async () => {
+      const first = await fetchPage(1);
+      const totalPages = Math.min(first.numPaginas, 15);
+      let all: TinyOrder[] = [...first.orders];
+      if (totalPages > 1) {
+        const rest = await Promise.all(
+          Array.from({ length: totalPages - 1 }, (_, i) => fetchPage(i + 2))
+        );
+        rest.forEach(r => { all = [...all, ...r.orders]; });
+      }
+      return all;
+    },
+    enabled: isSearching,
+    staleTime: 60_000,
+  });
+
+  const { data: pageData, isLoading: pageLoading, error: pageError, refetch: pageRefetch, isFetching: pageFetching } = useQuery<{
+    orders: TinyOrder[];
+    pagina: number;
+    numPaginas: number;
+  }>({
+    queryKey: ["tiny-orders-page", situacao, pagina, dataInicial, dataFinal],
+    queryFn: () => fetchPage(pagina),
+    enabled: !isSearching,
+    staleTime: 30_000,
+  });
+
+  const isLoading = isSearching ? searchLoading : pageLoading;
+  const isFetching = isSearching ? searchFetching : pageFetching;
+  const error = (isSearching ? searchError : pageError) as Error | null;
+  const numPaginas = pageData?.numPaginas ?? 1;
+  const doRefetch = () => { isSearching ? searchRefetch() : pageRefetch(); };
+
+  const rawOrders: TinyOrder[] = isSearching
+    ? (searchData ?? [])
+    : (pageData?.orders ?? []);
+
+  const orders = rawOrders.filter(o => {
     if (termNome && !normalizar(o.nomeCliente).includes(normalizar(termNome))) return false;
     if (termNumero) {
       const matchNum = normalizar(o.numero).includes(normalizar(termNumero));
@@ -324,7 +352,7 @@ export default function TinyOrdersPage() {
         <Button
           variant="outline"
           size="sm"
-          onClick={() => { refetch(); toast({ title: "Atualizando pedidos..." }); }}
+          onClick={() => { doRefetch(); toast({ title: "Atualizando pedidos..." }); }}
           disabled={isFetching}
           className="gap-2"
         >
@@ -422,7 +450,7 @@ export default function TinyOrdersPage() {
       {isLoading && (
         <div className="flex items-center gap-3 text-muted-foreground py-12 justify-center">
           <Loader2 size={20} className="animate-spin" />
-          <span>Buscando pedidos no Tiny ERP...</span>
+          <span>{isSearching ? "Buscando em todas as páginas..." : "Buscando pedidos no Tiny ERP..."}</span>
         </div>
       )}
 
