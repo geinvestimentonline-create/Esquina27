@@ -27,6 +27,7 @@ import MasterProductsPage from "@/pages/master-products";
 import LookupPage from "@/pages/lookup";
 import LabelsBatchPage from "@/pages/labels-batch";
 import MobilePage from "@/pages/mobile";
+import TasksPage from "@/pages/tasks";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -113,6 +114,7 @@ function AppRoutes() {
           <Guard permission="stockConsultation"><InventoryPage /></Guard>
         </Route>
         <Route path="/history" component={HistoryPage} />
+        <Route path="/tasks" component={TasksPage} />
         <Route path="/alerts" component={AlertsPage} />
         <Route path="/sku-links">
           <Guard permission="skuLinking"><SkuLinksPage /></Guard>

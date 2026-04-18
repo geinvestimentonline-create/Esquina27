@@ -2,3 +2,4 @@ export * from "./users";
 export * from "./products";
 export * from "./movements";
 export * from "./orders";
+export * from "./tasks";
