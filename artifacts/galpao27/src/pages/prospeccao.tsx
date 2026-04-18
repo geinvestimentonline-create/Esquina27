@@ -1,6 +1,6 @@
 import { useState, useCallback, lazy, Suspense } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Search, MapPin, Phone, Globe, Download, Building2, CheckCircle2, PhoneCall, XCircle, StickyNote, Loader2, ChevronDown, Map } from "lucide-react";
+import { Search, MapPin, Phone, Globe, Download, Building2, CheckCircle2, PhoneCall, XCircle, StickyNote, Loader2, ChevronDown, Map, Send, Copy, MessageCircle } from "lucide-react";
 const LeadsMap = lazy(() => import("@/components/LeadsMap"));
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,8 +8,35 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
+
+const CATEGORIA_TO_SLUG: Record<string, string> = {
+  hamburgueria: "hamburgueria",
+  pizzaria: "pizzaria",
+  acai: "acai",
+  lanchonete: "lanchonete",
+  pastelaria: "pastelaria",
+  churros: "lanchonete",
+  sorvete: "sorvete",
+  cafeteria: "cafeteria",
+  restaurante: "pizzaria",
+};
+
+function getDemoUrl(categoria: string): string {
+  const slug = CATEGORIA_TO_SLUG[categoria] ?? "hamburgueria";
+  return `${window.location.origin}/cardapio-demo/${slug}`;
+}
+
+function getWhatsAppUrl(lead: { nome: string; categoria: string; telefone: string | null }): string {
+  const demoUrl = getDemoUrl(lead.categoria);
+  const msg = `Olá! Vi que a *${lead.nome}* ainda não tem um cardápio digital. Montamos uma demonstração personalizada para o seu tipo de estabelecimento — dá só uma olhada: ${demoUrl} 😊`;
+  const base = "https://wa.me/";
+  const digits = lead.telefone ? lead.telefone.replace(/\D/g, "") : "";
+  const phone = digits && !digits.startsWith("55") ? `55${digits}` : digits;
+  return phone ? `${base}${phone}?text=${encodeURIComponent(msg)}` : `${base}?text=${encodeURIComponent(msg)}`;
+}
 
 const CATEGORIAS = [
   { value: "", label: "Todas as categorias" },
@@ -125,6 +152,20 @@ function LeadCard({ lead, onStatusChange, onNotesChange }: {
   const [showNotes, setShowNotes] = useState(false);
   const [notes, setNotes] = useState(lead.notas ?? "");
   const status = STATUS_CONFIG[lead.status] ?? STATUS_CONFIG["a_contatar"];
+  const { toast } = useToast();
+
+  function handleCopyLink() {
+    const url = getDemoUrl(lead.categoria);
+    navigator.clipboard.writeText(url).then(() => {
+      toast({ title: "Link copiado!", description: url });
+    }).catch(() => {
+      toast({ title: "Não foi possível copiar", description: url, variant: "destructive" });
+    });
+  }
+
+  function handleWhatsApp() {
+    window.open(getWhatsAppUrl(lead), "_blank", "noopener,noreferrer");
+  }
 
   return (
     <div className="border border-card-border rounded-lg p-4 bg-card hover:border-muted transition-colors">
@@ -180,6 +221,29 @@ function LeadCard({ lead, onStatusChange, onNotesChange }: {
             ))}
           </SelectContent>
         </Select>
+
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2 text-xs text-emerald-400 hover:text-emerald-300 hover:bg-emerald-500/10"
+            >
+              <Send size={12} className="mr-1" />
+              Enviar demo
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-48">
+            <DropdownMenuItem onClick={handleCopyLink} className="gap-2 cursor-pointer">
+              <Copy size={13} />
+              Copiar link
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={handleWhatsApp} className="gap-2 cursor-pointer">
+              <MessageCircle size={13} />
+              Abrir WhatsApp
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
 
         <Button
           variant="ghost"
