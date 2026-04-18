@@ -1,11 +1,10 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/AuthContext";
 import { CheckCircle2, Circle, Trash2, SendHorizonal, Users, User, Clock, AlertCircle, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
@@ -168,14 +167,14 @@ export default function TasksPage() {
             <div className="flex gap-2 flex-wrap">
               <Select value={toUserId} onValueChange={setToUserId}>
                 <SelectTrigger className="w-44">
-                  <SelectValue />
+                  <SelectValue placeholder="Para quem?" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">
+                  <SelectItem value="all" textValue="Todos">
                     <span className="flex items-center gap-2"><Users size={13} />Todos</span>
                   </SelectItem>
                   {users.map(u => (
-                    <SelectItem key={u.id} value={String(u.id)}>
+                    <SelectItem key={u.id} value={String(u.id)} textValue={u.name}>
                       <span className="flex items-center gap-2"><User size={13} />{u.name}</span>
                     </SelectItem>
                   ))}
@@ -183,12 +182,12 @@ export default function TasksPage() {
               </Select>
 
               <Select value={priority} onValueChange={setPriority}>
-                <SelectTrigger className="w-36">
-                  <SelectValue />
+                <SelectTrigger className="w-40">
+                  <SelectValue placeholder="Prioridade" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="low">Baixa prioridade</SelectItem>
-                  <SelectItem value="normal">Normal</SelectItem>
+                  <SelectItem value="normal">Prioridade normal</SelectItem>
                   <SelectItem value="urgent">Urgente</SelectItem>
                 </SelectContent>
               </Select>
