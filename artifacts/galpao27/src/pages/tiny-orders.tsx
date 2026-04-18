@@ -108,38 +108,103 @@ function OrderDetail({ orderId }: { orderId: string }) {
     },
   });
 
-  async function handlePrintLabel() {
+  function buildShippingLabelHtml(order: TinyOrderDetail): string {
+    const end = order.enderecoEntrega ?? {};
+    const linha1 = [end.endereco, end.numero, end.complemento].filter(Boolean).join(", ");
+    const linha2 = [end.bairro, end.cidade, end.uf].filter(Boolean).join(" - ");
+    const cep = end.cep ? `CEP: ${end.cep}` : "";
+    const rastreio = order.codigoRastreamento ?? "";
+    const qrValue = rastreio || order.numeroEcommerce || order.numero;
+
+    return `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Etiqueta Envio — #${order.numero}</title>
+<script src="https://cdn.jsdelivr.net/npm/qrcode/build/qrcode.min.js"><\/script>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  @page { size: 100mm 150mm; margin: 0; }
+  body { width: 100mm; font-family: Arial, sans-serif; background: white; color: #000; padding: 4mm; }
+  .border { border: 2px solid #000; padding: 3mm; }
+  .header { display: flex; align-items: center; justify-content: space-between; border-bottom: 1.5px solid #000; padding-bottom: 2mm; margin-bottom: 2mm; }
+  .store { font-size: 9pt; font-weight: bold; }
+  .store-sub { font-size: 7pt; color: #444; }
+  .section { margin-bottom: 2.5mm; }
+  .label { font-size: 6pt; font-weight: bold; text-transform: uppercase; color: #666; letter-spacing: 0.5px; margin-bottom: 0.5mm; }
+  .value { font-size: 9pt; line-height: 1.3; }
+  .value.big { font-size: 11pt; font-weight: bold; }
+  .mono { font-family: 'Courier New', monospace; }
+  .divider { border-top: 1px dashed #999; margin: 2.5mm 0; }
+  .qr-row { display: flex; align-items: center; gap: 3mm; margin-top: 2mm; }
+  .qr-info { flex: 1; }
+  @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+</style>
+</head>
+<body>
+<div class="border">
+  <div class="header">
+    <div>
+      <div class="store">Galpão 27</div>
+      <div class="store-sub">Pedido #${order.numero}</div>
+    </div>
+    ${order.ecommerce ? `<div style="font-size:8pt;font-weight:bold;color:#e25;">◈ ${order.ecommerce}</div>` : ""}
+  </div>
+
+  <div class="section">
+    <div class="label">Destinatário</div>
+    <div class="value big">${order.nomeCliente || "—"}</div>
+  </div>
+
+  <div class="section">
+    <div class="label">Endereço de Entrega</div>
+    <div class="value">${linha1 || "—"}</div>
+    ${linha2 ? `<div class="value">${linha2}</div>` : ""}
+    ${cep ? `<div class="value">${cep}</div>` : ""}
+  </div>
+
+  ${order.numeroEcommerce ? `
+  <div class="divider"></div>
+  <div class="section">
+    <div class="label">Pedido Marketplace</div>
+    <div class="value mono" style="font-size:8pt;">${order.numeroEcommerce}</div>
+  </div>` : ""}
+
+  <div class="divider"></div>
+
+  <div class="qr-row">
+    <canvas id="qr"></canvas>
+    <div class="qr-info">
+      ${rastreio ? `
+      <div class="label">Rastreamento</div>
+      <div class="value mono" style="font-size:8.5pt;font-weight:bold;">${rastreio}</div>` : `
+      <div class="label">Cód. Pedido</div>
+      <div class="value mono">#${order.numero}</div>`}
+    </div>
+  </div>
+</div>
+<script>
+  QRCode.toCanvas(document.getElementById('qr'), '${qrValue}', {
+    width: 80, margin: 1
+  }, function() { window.print(); window.onafterprint = function() { window.close(); }; });
+<\/script>
+</body>
+</html>`;
+  }
+
+  function handlePrintLabel() {
+    if (!data) return;
     setPrinting(true);
     try {
-      const r = await fetch(`/api/tiny/orders/${orderId}/labels`, { credentials: "include" });
-      const json = await r.json();
-      if (!r.ok) throw new Error(json.error ?? "Erro ao buscar etiqueta");
-
-      // Tiny pode retornar etiquetas como array de HTML ou um link
-      const etiquetas: any[] = json.etiquetas ?? [];
-      if (etiquetas.length === 0) {
-        toast({ title: "Etiqueta não disponível", description: "O Tiny não retornou etiqueta para este pedido.", variant: "destructive" });
+      const html = buildShippingLabelHtml(data);
+      const w = window.open("", "_blank", "width=420,height=600");
+      if (!w) {
+        toast({ title: "Popup bloqueado", description: "Permita popups neste site e tente novamente.", variant: "destructive" });
         return;
       }
-
-      // Abre cada etiqueta num popup para impressão
-      etiquetas.forEach((e: any) => {
-        const et = e.etiqueta ?? e;
-        const html = et.html ?? et.conteudo ?? et.url ?? null;
-        if (!html) return;
-        if (html.startsWith("http")) {
-          window.open(html, "_blank");
-        } else {
-          const w = window.open("", "_blank", "width=900,height=700");
-          if (!w) { toast({ title: "Popup bloqueado", description: "Permita popups para este site.", variant: "destructive" }); return; }
-          w.document.open();
-          w.document.write(html);
-          w.document.close();
-          setTimeout(() => { w.print(); }, 800);
-        }
-      });
-    } catch (err: any) {
-      toast({ title: "Erro ao imprimir", description: err.message, variant: "destructive" });
+      w.document.open();
+      w.document.write(html);
+      w.document.close();
     } finally {
       setPrinting(false);
     }
