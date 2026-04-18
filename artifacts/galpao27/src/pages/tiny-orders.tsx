@@ -1,0 +1,354 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Card, CardContent } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { useToast } from "@/hooks/use-toast";
+import {
+  ShoppingBag,
+  RefreshCw,
+  ChevronDown,
+  ChevronUp,
+  Package,
+  MapPin,
+  Truck,
+  ExternalLink,
+  AlertCircle,
+  Loader2,
+  Search,
+} from "lucide-react";
+
+const SITUACOES = [
+  { value: "", label: "Todos" },
+  { value: "aprovado", label: "Aprovado" },
+  { value: "preparando_envio", label: "Preparando envio" },
+  { value: "pronto_envio", label: "Pronto p/ envio" },
+  { value: "faturado", label: "Faturado" },
+  { value: "enviado", label: "Enviado" },
+  { value: "cancelado", label: "Cancelado" },
+];
+
+function situacaoBadge(s: string) {
+  const map: Record<string, string> = {
+    aprovado: "bg-blue-500/20 text-blue-300 border-blue-500/30",
+    preparando_envio: "bg-yellow-500/20 text-yellow-300 border-yellow-500/30",
+    pronto_envio: "bg-orange-500/20 text-orange-300 border-orange-500/30",
+    faturado: "bg-purple-500/20 text-purple-300 border-purple-500/30",
+    enviado: "bg-green-500/20 text-green-300 border-green-500/30",
+    entregue: "bg-green-700/20 text-green-400 border-green-700/30",
+    cancelado: "bg-red-500/20 text-red-300 border-red-500/30",
+    aberto: "bg-gray-500/20 text-gray-300 border-gray-500/30",
+  };
+  return map[s] ?? "bg-gray-500/20 text-gray-300 border-gray-500/30";
+}
+
+function situacaoLabel(s: string) {
+  return SITUACOES.find(x => x.value === s)?.label ?? s;
+}
+
+function formatBRL(val: number) {
+  return val.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+}
+
+interface TinyOrder {
+  id: string;
+  numero: string;
+  numeroEcommerce: string;
+  dataPedido: string;
+  nomeCliente: string;
+  valor: number;
+  situacao: string;
+  codigoRastreamento: string;
+  urlRastreamento: string;
+  ecommerce: string;
+}
+
+interface TinyOrderDetail extends TinyOrder {
+  itens: { id: string; codigo: string; descricao: string; quantidade: number; valorUnitario: number; subtotal: number }[];
+  enderecoEntrega: any;
+  transportador: any;
+  observacoes: string;
+  taxas: number;
+  desconto: number;
+}
+
+function OrderDetail({ orderId }: { orderId: string }) {
+  const { data, isLoading, error } = useQuery<TinyOrderDetail>({
+    queryKey: ["tiny-order-detail", orderId],
+    queryFn: async () => {
+      const r = await fetch(`/api/tiny/orders/${orderId}`, { credentials: "include" });
+      if (!r.ok) { const e = await r.json(); throw new Error(e.error ?? "Erro"); }
+      return r.json();
+    },
+  });
+
+  if (isLoading) return (
+    <div className="flex items-center gap-2 text-muted-foreground text-sm py-4 px-2">
+      <Loader2 size={14} className="animate-spin" /> Carregando detalhes...
+    </div>
+  );
+
+  if (error || !data) return (
+    <div className="text-red-400 text-sm py-2 px-2 flex items-center gap-2">
+      <AlertCircle size={14} /> {error?.message ?? "Erro ao carregar"}
+    </div>
+  );
+
+  const end = data.enderecoEntrega;
+
+  return (
+    <div className="border-t border-border mt-3 pt-3 space-y-4">
+      {/* Items */}
+      <div>
+        <p className="text-xs font-semibold text-muted-foreground mb-2 flex items-center gap-1"><Package size={12} /> ITENS DO PEDIDO</p>
+        <div className="space-y-1">
+          {data.itens.length === 0 && <p className="text-muted-foreground text-xs">Nenhum item retornado pela API</p>}
+          {data.itens.map((it, i) => (
+            <div key={i} className="flex justify-between items-start gap-2 text-sm">
+              <div className="flex-1 min-w-0">
+                <span className="text-foreground">{it.descricao || it.codigo || "Item"}</span>
+                {it.codigo && it.descricao && (
+                  <span className="text-muted-foreground text-xs ml-2">({it.codigo})</span>
+                )}
+              </div>
+              <div className="text-right shrink-0">
+                <span className="text-muted-foreground text-xs">{it.quantidade}× </span>
+                <span className="text-foreground">{formatBRL(it.subtotal || it.valorUnitario * it.quantidade)}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+        {(data.desconto > 0 || data.taxas > 0) && (
+          <div className="border-t border-border/50 mt-2 pt-2 space-y-0.5">
+            {data.desconto > 0 && <div className="flex justify-between text-xs text-muted-foreground"><span>Desconto</span><span className="text-green-400">-{formatBRL(data.desconto)}</span></div>}
+            {data.taxas > 0 && <div className="flex justify-between text-xs text-muted-foreground"><span>Extras/Frete</span><span>{formatBRL(data.taxas)}</span></div>}
+          </div>
+        )}
+        <div className="flex justify-between font-semibold text-sm mt-2 pt-2 border-t border-border/50">
+          <span>Total</span>
+          <span>{formatBRL(data.valor)}</span>
+        </div>
+      </div>
+
+      {/* Address */}
+      {end && (
+        <div>
+          <p className="text-xs font-semibold text-muted-foreground mb-1 flex items-center gap-1"><MapPin size={12} /> ENTREGA</p>
+          <div className="text-sm text-foreground/80 leading-relaxed">
+            {[end.endereco, end.numero, end.complemento].filter(Boolean).join(", ")}
+            {end.bairro && <>, {end.bairro}</>}
+            <br />
+            {[end.cidade, end.uf].filter(Boolean).join(" - ")}
+            {end.cep && <> — CEP {end.cep}</>}
+          </div>
+        </div>
+      )}
+
+      {/* Tracking */}
+      {data.codigoRastreamento && (
+        <div>
+          <p className="text-xs font-semibold text-muted-foreground mb-1 flex items-center gap-1"><Truck size={12} /> RASTREAMENTO</p>
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-mono text-foreground">{data.codigoRastreamento}</span>
+            {data.urlRastreamento && (
+              <a href={data.urlRastreamento} target="_blank" rel="noreferrer"
+                className="text-orange-400 hover:text-orange-300 transition-colors">
+                <ExternalLink size={13} />
+              </a>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Notes */}
+      {data.observacoes && (
+        <div>
+          <p className="text-xs font-semibold text-muted-foreground mb-1">OBSERVAÇÕES</p>
+          <p className="text-sm text-foreground/70 italic">{data.observacoes}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function OrderCard({ order }: { order: TinyOrder }) {
+  const [expanded, setExpanded] = useState(false);
+
+  const marketplace = order.ecommerce || (
+    order.numeroEcommerce?.toLowerCase().includes("shopee") ? "Shopee" :
+    order.numeroEcommerce?.toLowerCase().includes("mercado") ? "Mercado Livre" : ""
+  );
+
+  return (
+    <Card className="border border-border bg-card hover:border-border/80 transition-colors">
+      <CardContent className="pt-4 pb-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="font-mono font-semibold text-sm text-white">#{order.numero}</span>
+              {order.numeroEcommerce && (
+                <span className="font-mono text-xs text-muted-foreground truncate max-w-[180px]"
+                  title={order.numeroEcommerce}>
+                  {order.numeroEcommerce}
+                </span>
+              )}
+              <Badge className={`text-xs px-2 py-0.5 ${situacaoBadge(order.situacao)}`}>
+                {situacaoLabel(order.situacao)}
+              </Badge>
+              {marketplace && (
+                <Badge variant="outline" className="text-xs px-2 py-0.5 text-muted-foreground">
+                  {marketplace}
+                </Badge>
+              )}
+            </div>
+            <div className="mt-1 flex items-center gap-3 flex-wrap">
+              <span className="text-sm text-foreground/80">{order.nomeCliente || "—"}</span>
+              <span className="text-sm font-semibold text-orange-300">{formatBRL(order.valor)}</span>
+              {order.dataPedido && (
+                <span className="text-xs text-muted-foreground">{order.dataPedido}</span>
+              )}
+            </div>
+          </div>
+          <button
+            onClick={() => setExpanded(e => !e)}
+            className="text-muted-foreground hover:text-white transition-colors shrink-0 mt-0.5"
+          >
+            {expanded ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+          </button>
+        </div>
+
+        {expanded && <OrderDetail orderId={order.id} />}
+      </CardContent>
+    </Card>
+  );
+}
+
+export default function TinyOrdersPage() {
+  const { toast } = useToast();
+  const [situacao, setSituacao] = useState("pronto_envio");
+  const [pagina, setPagina] = useState(1);
+
+  const { data, isLoading, error, refetch, isFetching } = useQuery<{
+    orders: TinyOrder[];
+    pagina: number;
+    numPaginas: number;
+  }>({
+    queryKey: ["tiny-orders", situacao, pagina],
+    queryFn: async () => {
+      const params = new URLSearchParams({ pagina: String(pagina) });
+      if (situacao) params.set("situacao", situacao);
+      const r = await fetch(`/api/tiny/orders?${params}`, { credentials: "include" });
+      if (!r.ok) { const e = await r.json(); throw new Error(e.error ?? "Erro"); }
+      return r.json();
+    },
+    staleTime: 30_000,
+  });
+
+  const orders = data?.orders ?? [];
+  const numPaginas = data?.numPaginas ?? 1;
+
+  return (
+    <div className="space-y-5 max-w-3xl">
+      {/* Header */}
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div>
+          <h1 className="text-2xl font-bold text-white flex items-center gap-2">
+            <ShoppingBag size={22} className="text-orange-400" />
+            Pedidos Tiny ERP
+          </h1>
+          <p className="text-muted-foreground text-sm mt-0.5">
+            Shopee · Mercado Livre · Amazon · Shein · TEMU
+          </p>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => { refetch(); toast({ title: "Atualizando pedidos..." }); }}
+          disabled={isFetching}
+          className="gap-2"
+        >
+          <RefreshCw size={14} className={isFetching ? "animate-spin" : ""} />
+          Atualizar
+        </Button>
+      </div>
+
+      {/* Status filter */}
+      <div className="flex items-center gap-2 flex-wrap">
+        {SITUACOES.map(s => (
+          <button
+            key={s.value}
+            onClick={() => { setSituacao(s.value); setPagina(1); }}
+            className={`text-xs px-3 py-1.5 rounded-full border transition-colors ${
+              situacao === s.value
+                ? "bg-orange-500/20 border-orange-500/40 text-orange-300 font-semibold"
+                : "border-border text-muted-foreground hover:text-white"
+            }`}
+          >
+            {s.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Content */}
+      {isLoading && (
+        <div className="flex items-center gap-3 text-muted-foreground py-12 justify-center">
+          <Loader2 size={20} className="animate-spin" />
+          <span>Buscando pedidos no Tiny ERP...</span>
+        </div>
+      )}
+
+      {error && (
+        <Card className="border-red-500/30 bg-red-500/5">
+          <CardContent className="pt-5 pb-5">
+            <div className="flex items-start gap-3">
+              <AlertCircle size={20} className="text-red-400 mt-0.5 shrink-0" />
+              <div>
+                <p className="font-semibold text-red-300">Erro ao carregar pedidos</p>
+                <p className="text-sm text-red-400/80 mt-1">{error.message}</p>
+                <p className="text-xs text-muted-foreground mt-2">
+                  Verifique se o token Tiny está correto nas configurações.
+                </p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {!isLoading && !error && orders.length === 0 && (
+        <div className="flex flex-col items-center gap-3 py-16 text-muted-foreground">
+          <Search size={40} className="opacity-30" />
+          <p className="text-sm">Nenhum pedido encontrado com este status.</p>
+          <button onClick={() => setSituacao("")} className="text-orange-400 text-sm hover:underline">
+            Ver todos os pedidos
+          </button>
+        </div>
+      )}
+
+      {!isLoading && !error && orders.length > 0 && (
+        <>
+          <p className="text-xs text-muted-foreground">
+            {orders.length} pedido{orders.length !== 1 ? "s" : ""} — página {pagina} de {numPaginas}
+          </p>
+          <div className="space-y-3">
+            {orders.map(o => <OrderCard key={o.id} order={o} />)}
+          </div>
+
+          {/* Pagination */}
+          {numPaginas > 1 && (
+            <div className="flex items-center justify-center gap-2 pt-2">
+              <Button variant="outline" size="sm" disabled={pagina <= 1}
+                onClick={() => setPagina(p => p - 1)}>
+                Anterior
+              </Button>
+              <span className="text-sm text-muted-foreground">{pagina} / {numPaginas}</span>
+              <Button variant="outline" size="sm" disabled={pagina >= numPaginas}
+                onClick={() => setPagina(p => p + 1)}>
+                Próxima
+              </Button>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

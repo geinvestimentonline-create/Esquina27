@@ -12,6 +12,7 @@ import importRouter from "./import";
 import ordersRouter from "./orders";
 import pricingRouter from "./pricing";
 import visionRouter from "./vision";
+import tinyRouter from "./tiny";
 
 const router: IRouter = Router();
 
@@ -28,5 +29,6 @@ router.use(dashboardRouter);
 router.use(historyRouter);
 router.use(skuLinksRouter);
 router.use(visionRouter);
+router.use(tinyRouter);
 
 export default router;

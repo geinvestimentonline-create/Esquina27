@@ -28,6 +28,7 @@ import LookupPage from "@/pages/lookup";
 import LabelsBatchPage from "@/pages/labels-batch";
 import MobilePage from "@/pages/mobile";
 import PrintStationPage from "@/pages/print-station";
+import TinyOrdersPage from "@/pages/tiny-orders";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -130,6 +131,7 @@ function AppRoutes() {
         <Route path="/print-station">
           <Guard permission="qrPrinting"><PrintStationPage /></Guard>
         </Route>
+        <Route path="/tiny-orders" component={TinyOrdersPage} />
         <Route path="/mobile">
           <Guard permission="mobileView"><MobilePage /></Guard>
         </Route>
