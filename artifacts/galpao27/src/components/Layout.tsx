@@ -27,6 +27,7 @@ import {
   Search,
   Tag,
   Smartphone,
+  Printer,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -70,6 +71,7 @@ const navItems: NavItem[] = [
   { label: "Fotos", href: "/photos", icon: <Image size={18} />, permission: "photoManagement" },
   { label: "Importar CSV", href: "/import", icon: <FileUp size={18} />, permission: "productRegistration" },
   { label: "Etiquetas em Lote", href: "/labels-batch", icon: <Tag size={18} />, permission: "qrPrinting" },
+  { label: "Estação de Expedição", href: "/print-station", icon: <Printer size={18} />, permission: "qrPrinting" },
   { label: "Modo Operador", href: "/mobile", icon: <Smartphone size={18} />, permission: "mobileView" },
   { label: "Produtos Master", href: "/master-products", icon: <ShieldAlert size={18} />, masterOnly: true },
   { label: "Usuários", href: "/users", icon: <Users size={18} />, masterOnly: true },

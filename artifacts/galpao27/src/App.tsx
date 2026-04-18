@@ -27,6 +27,7 @@ import MasterProductsPage from "@/pages/master-products";
 import LookupPage from "@/pages/lookup";
 import LabelsBatchPage from "@/pages/labels-batch";
 import MobilePage from "@/pages/mobile";
+import PrintStationPage from "@/pages/print-station";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -125,6 +126,9 @@ function AppRoutes() {
         </Route>
         <Route path="/labels-batch">
           <Guard permission="qrPrinting"><LabelsBatchPage /></Guard>
+        </Route>
+        <Route path="/print-station">
+          <Guard permission="qrPrinting"><PrintStationPage /></Guard>
         </Route>
         <Route path="/mobile">
           <Guard permission="mobileView"><MobilePage /></Guard>
