@@ -77,7 +77,12 @@ router.get("/tiny/orders", requireAuth, async (req, res): Promise<void> => {
 
     if (retorno?.status === "Erro") {
       const errs: string[] = (retorno.erros ?? []).map((e: any) => e.erro ?? JSON.stringify(e));
-      res.status(400).json({ error: errs.join("; ") });
+      const msg = errs.join("; ");
+      if (msg.toLowerCase().includes("não retornou") || msg.toLowerCase().includes("nao retornou")) {
+        res.json({ orders: [], pagina: parseInt(pagina, 10), numPaginas: 1 });
+        return;
+      }
+      res.status(400).json({ error: msg });
       return;
     }
 
