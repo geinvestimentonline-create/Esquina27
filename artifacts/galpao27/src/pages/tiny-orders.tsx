@@ -279,10 +279,10 @@ export default function TinyOrdersPage() {
     queryFn: async () => {
       const params = new URLSearchParams({ pagina: String(pagina) });
       if (situacao) params.set("situacao", situacao);
-      if (nome) params.set("nome", nome);
       if (numero) params.set("numero", numero);
       if (dataInicial) params.set("dataInicial", toTinyDate(dataInicial));
       if (dataFinal) params.set("dataFinal", toTinyDate(dataFinal));
+      // nome filtrado localmente — API do Tiny tem match inconsistente
       const r = await fetch(`/api/tiny/orders?${params}`, { credentials: "include" });
       if (!r.ok) { const e = await r.json(); throw new Error(e.error ?? "Erro"); }
       return r.json();
@@ -290,8 +290,18 @@ export default function TinyOrdersPage() {
     staleTime: 30_000,
   });
 
-  const orders = data?.orders ?? [];
+  const allOrders = data?.orders ?? [];
   const numPaginas = data?.numPaginas ?? 1;
+
+  const normalizar = (s: string) =>
+    s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
+  const orders = nomeInput.trim()
+    ? allOrders.filter(o =>
+        normalizar(o.nomeCliente).includes(normalizar(nomeInput.trim())) ||
+        normalizar(o.numeroEcommerce).includes(normalizar(nomeInput.trim()))
+      )
+    : allOrders;
 
   return (
     <div className="space-y-5 max-w-3xl">
