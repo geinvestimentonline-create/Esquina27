@@ -1,10 +1,166 @@
 import { useState, useEffect } from "react";
 import { useRoute } from "wouter";
-import { getTemplate, templates } from "@/data/templates";
-import { Settings, Save, RotateCcw, Lock, Eye, EyeOff, ChevronLeft } from "lucide-react";
+import { getTemplate, templates, type MenuCategory, type MenuItem } from "@/data/templates";
+import { Settings, Save, RotateCcw, Lock, Eye, EyeOff, ChevronLeft, ChevronDown, ChevronUp, Plus, Trash2, ImageIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const SENHA_CONFIG = "demo2024";
+
+function precoParaTexto(centavos: number): string {
+  return (centavos / 100).toFixed(2).replace(".", ",");
+}
+
+function textoParaPreco(texto: string): number {
+  const num = parseFloat(texto.replace(",", ".").replace(/[^\d.]/g, ""));
+  if (isNaN(num)) return 0;
+  return Math.round(num * 100);
+}
+
+function gerarId(): string {
+  return Math.random().toString(36).slice(2, 9);
+}
+
+interface ItemEditorProps {
+  item: MenuItem;
+  onChange: (updated: MenuItem) => void;
+  onRemove: () => void;
+}
+
+function ItemEditor({ item, onChange, onRemove }: ItemEditorProps) {
+  const [precoTexto, setPrecoTexto] = useState(precoParaTexto(item.preco));
+
+  useEffect(() => {
+    setPrecoTexto(precoParaTexto(item.preco));
+  }, [item.preco]);
+
+  const handlePrecoBlur = () => {
+    const valor = textoParaPreco(precoTexto);
+    setPrecoTexto(precoParaTexto(valor));
+    onChange({ ...item, preco: valor });
+  };
+
+  return (
+    <div className="bg-gray-50 rounded-xl p-3 border border-gray-100">
+      <div className="flex items-start gap-2">
+        <div className="flex-1 space-y-2">
+          <input
+            type="text"
+            value={item.nome}
+            onChange={e => onChange({ ...item, nome: e.target.value })}
+            placeholder="Nome do item"
+            className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:border-orange-400 outline-none bg-white transition-colors"
+          />
+          <div className="flex gap-2">
+            <div className="relative flex-1">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-gray-400 font-medium">R$</span>
+              <input
+                type="text"
+                value={precoTexto}
+                onChange={e => setPrecoTexto(e.target.value)}
+                onBlur={handlePrecoBlur}
+                placeholder="0,00"
+                className="w-full border border-gray-200 rounded-lg pl-8 pr-3 py-2 text-sm focus:border-orange-400 outline-none bg-white transition-colors"
+              />
+            </div>
+          </div>
+          <div className="flex gap-2 items-center">
+            <ImageIcon size={13} className="text-gray-300 flex-shrink-0" />
+            <input
+              type="text"
+              value={item.imagem}
+              onChange={e => onChange({ ...item, imagem: e.target.value })}
+              placeholder="URL da foto (https://...)"
+              className="flex-1 border border-gray-200 rounded-lg px-3 py-2 text-xs focus:border-orange-400 outline-none bg-white transition-colors"
+            />
+          </div>
+          {item.imagem && (
+            <img
+              src={item.imagem}
+              alt={item.nome}
+              className="w-full h-24 object-cover rounded-lg"
+              onError={e => { (e.target as HTMLImageElement).style.display = "none"; }}
+            />
+          )}
+        </div>
+        <button
+          onClick={onRemove}
+          className="w-7 h-7 rounded-lg bg-red-50 hover:bg-red-100 flex items-center justify-center text-red-400 hover:text-red-600 transition-colors flex-shrink-0 mt-0.5"
+          title="Remover item"
+        >
+          <Trash2 size={13} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+interface CategoryEditorProps {
+  categoria: MenuCategory;
+  onChange: (updated: MenuCategory) => void;
+}
+
+function CategoryEditor({ categoria, onChange }: CategoryEditorProps) {
+  const [aberta, setAberta] = useState(false);
+
+  const handleItemChange = (index: number, updated: MenuItem) => {
+    const novosItens = categoria.itens.map((it, i) => i === index ? updated : it);
+    onChange({ ...categoria, itens: novosItens });
+  };
+
+  const handleRemoveItem = (index: number) => {
+    const novosItens = categoria.itens.filter((_, i) => i !== index);
+    onChange({ ...categoria, itens: novosItens });
+  };
+
+  const handleAddItem = () => {
+    const novoItem: MenuItem = {
+      id: gerarId(),
+      nome: "",
+      descricao: "",
+      preco: 0,
+      imagem: "",
+    };
+    onChange({ ...categoria, itens: [...categoria.itens, novoItem] });
+    setAberta(true);
+  };
+
+  return (
+    <div className="border border-gray-200 rounded-xl overflow-hidden">
+      <button
+        onClick={() => setAberta(!aberta)}
+        className="w-full flex items-center gap-2 px-3 py-3 bg-white hover:bg-gray-50 transition-colors text-left"
+      >
+        <span className="text-base">{categoria.emoji}</span>
+        <span className="flex-1 font-medium text-gray-700 text-sm">{categoria.nome}</span>
+        <span className="text-xs text-gray-400 mr-1">{categoria.itens.length} {categoria.itens.length === 1 ? "item" : "itens"}</span>
+        {aberta ? <ChevronUp size={14} className="text-gray-400" /> : <ChevronDown size={14} className="text-gray-400" />}
+      </button>
+
+      {aberta && (
+        <div className="border-t border-gray-100 p-3 space-y-2 bg-white">
+          {categoria.itens.length === 0 && (
+            <p className="text-xs text-gray-400 text-center py-2">Nenhum item nesta categoria</p>
+          )}
+          {categoria.itens.map((item, index) => (
+            <ItemEditor
+              key={item.id}
+              item={item}
+              onChange={updated => handleItemChange(index, updated)}
+              onRemove={() => handleRemoveItem(index)}
+            />
+          ))}
+          <button
+            onClick={handleAddItem}
+            className="w-full flex items-center justify-center gap-1.5 py-2 rounded-lg border border-dashed border-gray-300 hover:border-orange-400 text-gray-400 hover:text-orange-500 text-xs font-medium transition-colors"
+          >
+            <Plus size={13} />
+            Adicionar item
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function ConfigPage() {
   const [, params] = useRoute("/:slug/config");
@@ -22,6 +178,7 @@ export default function ConfigPage() {
   const [horario, setHorario] = useState(template.horario);
   const [corPrimaria, setCorPrimaria] = useState(template.corPrimaria);
   const [logo, setLogo] = useState(template.logo);
+  const [categorias, setCategorias] = useState<MenuCategory[]>(template.categorias);
   const [salvo, setSalvo] = useState(false);
 
   useEffect(() => {
@@ -36,7 +193,10 @@ export default function ConfigPage() {
         if (data.horario) setHorario(data.horario);
         if (data.corPrimaria) setCorPrimaria(data.corPrimaria);
         if (data.logo) setLogo(data.logo);
+        if (data.categorias) setCategorias(data.categorias);
       } catch {}
+    } else {
+      setCategorias(template.categorias);
     }
   }, [template.slug]);
 
@@ -51,7 +211,7 @@ export default function ConfigPage() {
 
   const handleSalvar = () => {
     const key = `cardapio-config-${template.slug}`;
-    localStorage.setItem(key, JSON.stringify({ nome, subtitulo, telefone, horario, corPrimaria, logo }));
+    localStorage.setItem(key, JSON.stringify({ nome, subtitulo, telefone, horario, corPrimaria, logo, categorias }));
     setSalvo(true);
     setTimeout(() => setSalvo(false), 2000);
   };
@@ -65,6 +225,11 @@ export default function ConfigPage() {
     setHorario(template.horario);
     setCorPrimaria(template.corPrimaria);
     setLogo(template.logo);
+    setCategorias(template.categorias);
+  };
+
+  const handleCategoriaChange = (index: number, updated: MenuCategory) => {
+    setCategorias(prev => prev.map((c, i) => i === index ? updated : c));
   };
 
   const backHref = slug ? `${import.meta.env.BASE_URL}${slug}` : import.meta.env.BASE_URL;
@@ -124,7 +289,6 @@ export default function ConfigPage() {
   return (
     <div className="min-h-screen bg-gray-50">
       <div className="max-w-lg mx-auto bg-white min-h-screen">
-        {/* Header */}
         <div className="flex items-center gap-3 p-4 border-b bg-white sticky top-0 z-10">
           <a href={backHref} className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center hover:bg-gray-200 transition-colors">
             <ChevronLeft size={16} />
@@ -137,27 +301,25 @@ export default function ConfigPage() {
         </div>
 
         <div className="p-4 space-y-5">
-          {/* Template selector */}
           <div>
             <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide block mb-2">Template</label>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-4 gap-1.5">
               {Object.values(templates).map(t => (
                 <a
                   key={t.slug}
                   href={`${import.meta.env.BASE_URL}${t.slug}/config`}
                   className={cn(
-                    "p-3 rounded-xl border text-center transition-all",
+                    "p-2 rounded-xl border text-center transition-all",
                     t.slug === template.slug ? "border-orange-400 bg-orange-50" : "border-gray-200 hover:border-gray-300 bg-white"
                   )}
                 >
-                  <div className="text-2xl mb-1">{t.logo}</div>
-                  <div className="text-xs font-medium text-gray-700 truncate">{t.slug}</div>
+                  <div className="text-xl mb-0.5">{t.logo}</div>
+                  <div className="text-[10px] font-medium text-gray-600 truncate leading-tight">{t.slug}</div>
                 </a>
               ))}
             </div>
           </div>
 
-          {/* Fields */}
           <div className="space-y-4">
             <div>
               <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide block mb-1.5">Nome do estabelecimento</label>
@@ -229,7 +391,6 @@ export default function ConfigPage() {
             </div>
           </div>
 
-          {/* Preview */}
           <div className="rounded-2xl overflow-hidden border-2" style={{ borderColor: corPrimaria + "40" }}>
             <div className="px-4 py-3" style={{ background: `linear-gradient(135deg, ${corPrimaria}, ${corPrimaria}cc)` }}>
               <div className="flex items-center gap-3">
@@ -248,8 +409,21 @@ export default function ConfigPage() {
             </div>
           </div>
 
-          {/* Actions */}
-          <div className="flex gap-3 pb-6">
+          <div>
+            <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide block mb-2">Itens do cardápio</label>
+            <p className="text-xs text-gray-400 mb-3">Edite os itens de cada categoria. Alterações são salvas junto com o cardápio.</p>
+            <div className="space-y-2">
+              {categorias.map((cat, index) => (
+                <CategoryEditor
+                  key={cat.id}
+                  categoria={cat}
+                  onChange={updated => handleCategoriaChange(index, updated)}
+                />
+              ))}
+            </div>
+          </div>
+
+          <div className="flex gap-3 pb-8">
             <button
               onClick={handleReset}
               className="flex items-center gap-2 px-4 py-3 border border-gray-200 rounded-xl text-sm text-gray-600 hover:bg-gray-50 transition-colors"
