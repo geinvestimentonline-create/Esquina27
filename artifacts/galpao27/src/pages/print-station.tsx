@@ -20,8 +20,14 @@ interface FoundVariation {
   externalSku: string | null;
 }
 
-function buildLabelHtml(v: FoundVariation): string {
-  const now = new Date().toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+type LabelSize = "60x40" | "50x25";
+
+function buildLabelHtml(v: FoundVariation, size: LabelSize): string {
+  const is60 = size === "60x40";
+  const w = is60 ? "60mm" : "50mm";
+  const h = is60 ? "40mm" : "25mm";
+  const qrPx = is60 ? 80 : 55;
+
   return `<!DOCTYPE html>
 <html>
 <head>
@@ -30,116 +36,42 @@ function buildLabelHtml(v: FoundVariation): string {
   <script src="https://cdn.jsdelivr.net/npm/qrcode/build/qrcode.min.js"><\/script>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
-    @page { size: 100mm 150mm; margin: 0; }
-    body { width: 100mm; height: 150mm; font-family: Arial, sans-serif; background: white; overflow: hidden; }
-
+    @page { size: ${w} ${h}; margin: 0; }
+    body { width: ${w}; height: ${h}; font-family: Arial, sans-serif; background: white; overflow: hidden; }
     .label {
-      width: 100mm; height: 150mm;
-      display: flex; flex-direction: column;
-      border: 1px solid #000;
+      width: ${w}; height: ${h};
+      display: flex; align-items: center;
+      padding: ${is60 ? "2mm" : "1.5mm"};
+      gap: ${is60 ? "2mm" : "1.5mm"};
+      border: 1px solid #ccc;
     }
-
-    /* Top strip: store name */
-    .header {
-      background: #111; color: #fff;
-      padding: 2.5mm 4mm;
-      display: flex; align-items: center; justify-content: space-between;
-    }
-    .header-brand { font-size: 11pt; font-weight: 900; letter-spacing: 0.5px; }
-    .header-sub { font-size: 7pt; color: #aaa; }
-
-    /* QR + product info side by side */
-    .body {
-      display: flex; align-items: flex-start;
-      padding: 4mm; gap: 4mm; flex: 1;
-    }
-    .qr-block { flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 1.5mm; }
-    .qr-label { font-size: 5pt; color: #777; text-align: center; }
-
-    .info { flex: 1; min-width: 0; }
-    .product-name { font-size: 11pt; font-weight: 900; line-height: 1.25; color: #000; }
-    .product-color { font-size: 8pt; color: #444; margin-top: 1.5mm; }
-
-    .size-badge {
-      display: inline-block;
-      margin-top: 3mm;
-      background: #111; color: #fff;
-      font-size: 20pt; font-weight: 900;
-      padding: 1mm 5mm;
-      border-radius: 2mm;
-      letter-spacing: 1px;
-    }
-
-    .divider { border: none; border-top: 1px dashed #ccc; margin: 0 4mm; }
-
-    /* SKU section */
-    .sku-block { padding: 3mm 4mm; display: flex; flex-direction: column; gap: 1.5mm; }
-    .sku-row { display: flex; align-items: center; gap: 2mm; }
-    .sku-badge {
-      font-size: 6pt; font-weight: 700; text-transform: uppercase;
-      background: #f0f0f0; color: #555;
-      padding: 0.5mm 1.5mm; border-radius: 1mm;
-      flex-shrink: 0;
-    }
-    .sku-value { font-size: 8pt; font-family: monospace; font-weight: 700; color: #000; word-break: break-all; }
-    .sku-ext { color: #555; font-weight: 400; }
-
-    /* Footer */
-    .footer {
-      background: #f5f5f5;
-      border-top: 1px solid #ddd;
-      padding: 2mm 4mm;
-      display: flex; justify-content: space-between; align-items: center;
-    }
-    .footer-date { font-size: 6pt; color: #999; }
-    .footer-code { font-size: 6pt; color: #bbb; font-family: monospace; }
-
+    canvas { flex-shrink: 0; }
+    .info { flex: 1; min-width: 0; padding-left: ${is60 ? "1.5mm" : "1mm"}; }
+    .name { font-size: ${is60 ? "7pt" : "5.5pt"}; font-weight: bold; line-height: 1.2;
+            max-height: ${is60 ? "8mm" : "6mm"}; overflow: hidden; }
+    .color { font-size: ${is60 ? "6pt" : "5pt"}; color: #555; margin-top: 0.5mm; }
+    .size  { font-size: ${is60 ? "7pt" : "5.5pt"}; font-weight: bold; margin-top: 0.5mm; }
+    .sku   { font-size: ${is60 ? "5.5pt" : "4.5pt"}; font-family: monospace;
+             margin-top: 0.5mm; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ext   { font-size: ${is60 ? "5pt" : "4pt"}; color: #777; font-family: monospace;
+             margin-top: 0.3mm; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
   </style>
 </head>
 <body>
   <div class="label">
-
-    <div class="header">
-      <span class="header-brand">GALPÃO 27</span>
-      <span class="header-sub">Etiqueta de Expedição</span>
+    <canvas id="qr"></canvas>
+    <div class="info">
+      <div class="name">${v.productName}</div>
+      <div class="color">${v.productColor}</div>
+      <div class="size">TAM: ${v.size}</div>
+      <div class="sku">${v.sku}</div>
+      ${v.externalSku ? `<div class="ext">Mktp: ${v.externalSku}</div>` : ""}
     </div>
-
-    <div class="body">
-      <div class="qr-block">
-        <canvas id="qr"></canvas>
-        <span class="qr-label">Escaneie para<br>identificar</span>
-      </div>
-      <div class="info">
-        <div class="product-name">${v.productName}</div>
-        <div class="product-color">${v.productColor}</div>
-        <div class="size-badge">${v.size}</div>
-      </div>
-    </div>
-
-    <hr class="divider">
-
-    <div class="sku-block">
-      <div class="sku-row">
-        <span class="sku-badge">SKU Interno</span>
-        <span class="sku-value">${v.sku}</span>
-      </div>
-      ${v.externalSku ? `
-      <div class="sku-row">
-        <span class="sku-badge" style="background:#fff0e6;color:#c05000;">Marketplace</span>
-        <span class="sku-value sku-ext">${v.externalSku}</span>
-      </div>` : ""}
-    </div>
-
-    <div class="footer">
-      <span class="footer-date">${now}</span>
-      <span class="footer-code">${v.productCode}</span>
-    </div>
-
   </div>
   <script>
     QRCode.toCanvas(document.getElementById('qr'), '${v.sku}', {
-      width: 120, margin: 1, errorCorrectionLevel: 'M'
+      width: ${qrPx}, margin: 1, errorCorrectionLevel: 'M'
     }, function() {
       window.print();
       window.onafterprint = function() { window.close(); };
@@ -224,6 +156,7 @@ export default function PrintStationPage() {
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [printCount, setPrintCount] = useState(0);
   const [inputMode, setInputMode] = useState<"scanner" | "manual">("scanner");
+  const [labelSize, setLabelSize] = useState<LabelSize>("60x40");
 
   const inputRef = useRef<HTMLInputElement>(null);
   const confirmBtnRef = useRef<HTMLButtonElement>(null);
@@ -302,7 +235,7 @@ export default function PrintStationPage() {
       toast({ title: "Pop-up bloqueado", description: "Permita pop-ups para esta página.", variant: "destructive" });
       return;
     }
-    w.document.write(buildLabelHtml(found));
+    w.document.write(buildLabelHtml(found, labelSize));
     w.document.close();
     setPrintCount(c => c + 1);
     setStage("success");
@@ -344,6 +277,25 @@ export default function PrintStationPage() {
             </Button>
           </div>
         )}
+      </div>
+
+      {/* Label size selector — always visible */}
+      <div className="flex items-center gap-2">
+        <span className="text-xs text-muted-foreground">Tamanho da etiqueta:</span>
+        {(["60x40", "50x25"] as LabelSize[]).map(s => (
+          <button
+            key={s}
+            type="button"
+            onClick={() => setLabelSize(s)}
+            className={`text-xs px-3 py-1.5 rounded-full border transition-colors font-mono ${
+              labelSize === s
+                ? "bg-orange-500/20 border-orange-500/40 text-orange-300 font-bold"
+                : "border-border text-muted-foreground hover:text-white"
+            }`}
+          >
+            {s} mm
+          </button>
+        ))}
       </div>
 
       {/* ── SCANNING / ERROR ── */}
