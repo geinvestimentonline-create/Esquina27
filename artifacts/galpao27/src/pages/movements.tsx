@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { useCreateMovement, getListAllVariationsQueryKey, getGetDashboardSummaryQueryKey, getListHistoryQueryKey } from "@workspace/api-client-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { PackagePlus, Search, X } from "lucide-react";
+import { PackagePlus, Search, X, Package } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -46,6 +46,11 @@ export default function MovementsPage() {
   const [note, setNote] = useState("");
   const { toast } = useToast();
   const queryClient = useQueryClient();
+
+  // Kit state (only for exits)
+  const [isKit, setIsKit] = useState(false);
+  const [kitSize, setKitSize] = useState(3);
+  const [kitsQty, setKitsQty] = useState(1);
 
   const [productSearch, setProductSearch] = useState("");
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
@@ -108,6 +113,14 @@ export default function MovementsPage() {
     }
   }, [variationId, type]);
 
+  // Reset kit when switching away from exit
+  useEffect(() => {
+    if (type !== "exit") setIsKit(false);
+  }, [type]);
+
+  // Kit totals
+  const kitTotalUnits = isKit ? kitsQty * kitSize : quantity;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!variationId) {
@@ -131,10 +144,23 @@ export default function MovementsPage() {
         const diffLabel = result.diff === 0 ? "sem alteração" : result.diff > 0 ? `+${result.diff}` : String(result.diff);
         toast({ title: "Ajuste registrado!", description: `Contagem: ${result.newQuantity} (${diffLabel})` });
       } else {
+        const finalQty = type === "exit" && isKit ? kitTotalUnits : quantity;
+        const finalNote = type === "exit" && isKit
+          ? `Kit ${kitSize}x (${kitsQty} kit${kitsQty !== 1 ? "s" : ""} = ${kitTotalUnits} unid.)${note ? ` — ${note}` : ""}`
+          : note;
+
         await createMovement.mutateAsync({
-          data: { variationId: parseInt(variationId), type, quantity, note }
+          data: { variationId: parseInt(variationId), type, quantity: finalQty, note: finalNote }
         });
-        toast({ title: "Movimentação registrada com sucesso!" });
+
+        if (type === "exit" && isKit) {
+          toast({
+            title: "Baixa de kit registrada!",
+            description: `${kitsQty} kit${kitsQty !== 1 ? "s" : ""} × ${kitSize} unid. = ${kitTotalUnits} peças retiradas do estoque`,
+          });
+        } else {
+          toast({ title: "Movimentação registrada com sucesso!" });
+        }
       }
       queryClient.invalidateQueries({ queryKey: getListAllVariationsQueryKey() });
       queryClient.invalidateQueries({ queryKey: getGetDashboardSummaryQueryKey() });
@@ -144,6 +170,9 @@ export default function MovementsPage() {
       setQuantity(1);
       setNewQuantity(0);
       setNote("");
+      setIsKit(false);
+      setKitsQty(1);
+      setKitSize(3);
     } catch (err: unknown) {
       const msg = (err as Error)?.message || (err as { data?: { error?: string } })?.data?.error || "Erro ao registrar";
       toast({ title: "Erro", description: msg, variant: "destructive" });
@@ -239,18 +268,74 @@ export default function MovementsPage() {
                 <SelectContent>
                   {variations.map(v => (
                     <SelectItem key={v.id} value={String(v.id)}>
-                      Tam. {v.size} — Estoque: {v.quantity}
+                      TAM: {v.size} — Estoque: {v.quantity}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
 
-            {/* Quantity */}
+            {/* Quantity / Kit */}
             {type !== "adjustment" ? (
-              <div className="space-y-1.5">
-                <Label className="text-sm font-medium">Quantidade</Label>
-                <Input type="number" min={1} value={quantity} onChange={e => setQuantity(parseInt(e.target.value) || 1)} className="w-32" />
+              <div className="space-y-3">
+                {/* Kit toggle — only for exits */}
+                {type === "exit" && (
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setIsKit(v => !v)}
+                      className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-sm font-medium transition-colors ${isKit ? "bg-orange-500/20 border-orange-500/40 text-orange-300" : "border-border text-muted-foreground hover:bg-muted"}`}
+                    >
+                      <Package size={14} />
+                      {isKit ? "Modo Kit ativado" : "É um kit?"}
+                    </button>
+                    {isKit && (
+                      <span className="text-xs text-muted-foreground">
+                        Informe quantos kits e quantas peças por kit
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {type === "exit" && isKit ? (
+                  <div className="bg-orange-500/5 border border-orange-500/20 rounded-xl p-4 space-y-3">
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-1.5">
+                        <Label className="text-sm font-medium">Kits vendidos</Label>
+                        <Input
+                          type="number"
+                          min={1}
+                          value={kitsQty}
+                          onChange={e => setKitsQty(parseInt(e.target.value) || 1)}
+                          className="w-full"
+                        />
+                        <p className="text-xs text-muted-foreground">quantas vendas</p>
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label className="text-sm font-medium">Peças por kit</Label>
+                        <Input
+                          type="number"
+                          min={1}
+                          value={kitSize}
+                          onChange={e => setKitSize(parseInt(e.target.value) || 1)}
+                          className="w-full"
+                        />
+                        <p className="text-xs text-muted-foreground">unidades no kit</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 bg-orange-500/10 rounded-lg px-3 py-2">
+                      <Package size={14} className="text-orange-400" />
+                      <span className="text-sm text-orange-300 font-medium">
+                        {kitsQty} kit{kitsQty !== 1 ? "s" : ""} × {kitSize} peças = <strong>{kitTotalUnits} unidades</strong> retiradas do estoque
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <Label className="text-sm font-medium">Quantidade</Label>
+                    <Input type="number" min={1} value={quantity} onChange={e => setQuantity(parseInt(e.target.value) || 1)} className="w-32" />
+                  </div>
+                )}
               </div>
             ) : (
               <div className="space-y-1.5">
@@ -297,7 +382,13 @@ export default function MovementsPage() {
               style={type === "adjustment" ? { background: "rgb(217 119 6)", borderColor: "rgb(217 119 6)" } : {}}
               disabled={createMovement.isPending || adjusting}
             >
-              {(createMovement.isPending || adjusting) ? "Registrando..." : type === "adjustment" ? "Registrar Ajuste de Estoque" : "Registrar Movimentação"}
+              {(createMovement.isPending || adjusting)
+                ? "Registrando..."
+                : type === "adjustment"
+                  ? "Registrar Ajuste de Estoque"
+                  : type === "exit" && isKit
+                    ? `Registrar Baixa de Kit (${kitTotalUnits} unid.)`
+                    : "Registrar Movimentação"}
             </Button>
           </form>
         </CardContent>

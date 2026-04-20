@@ -47,9 +47,9 @@ export async function printLabels(
       <img src="${qrDataUrls[i]}" alt="QR" />
       <div class="info">
         <div class="sku">${v.sku}</div>
-        ${size === "60x40" ? `<div class="name">${v.productName} · ${v.productColor}</div>` : ""}
+        ${size === "60x40" ? `<div class="name">${v.productName}</div><div class="color">${v.productColor}</div>` : ""}
         <div class="tags">
-          <span class="tag">Tam ${v.size}</span>
+          <span class="tag">TAM: ${v.size}</span>
         </div>
         ${v.externalSku ? `<div class="ext">Ext: ${v.externalSku}</div>` : ""}
       </div>
@@ -107,7 +107,14 @@ export async function printLabels(
     }
     .label .name {
       font-size: ${cfg.fontSize.name};
-      color: #444;
+      font-weight: bold;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .label .color {
+      font-size: ${cfg.fontSize.name};
+      color: #555;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
