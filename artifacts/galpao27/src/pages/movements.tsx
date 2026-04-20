@@ -62,6 +62,8 @@ export default function MovementsPage() {
   const [kitNote, setKitNote] = useState("");
   const [showKitDropdown, setShowKitDropdown] = useState(false);
   const kitSearchRef = useRef<HTMLDivElement>(null);
+  const scanInputRef = useRef<HTMLInputElement>(null);
+  const [scanValue, setScanValue] = useState("");
 
   const { data: allProducts = [] } = useQuery<Product[]>({
     queryKey: ["all-products-movements"],
@@ -102,6 +104,22 @@ export default function MovementsPage() {
   useEffect(() => {
     if (type === "adjustment" && selectedVariation) setNewQuantity(selectedVariation.quantity);
   }, [variationId, type]);
+
+  function handleScanEnter(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    const val = scanValue.trim().toUpperCase();
+    if (!val) return;
+    const found = kits.find(k => k.kitSku.toUpperCase() === val);
+    if (found) {
+      setSelectedKit(found);
+      setKitSearch(found.name);
+      setScanValue("");
+      setShowKitDropdown(false);
+    } else {
+      setScanValue("");
+    }
+  }
 
   function selectProduct(p: Product) {
     setSelectedProduct(p);
@@ -195,9 +213,27 @@ export default function MovementsPage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-5">
+            {/* Scan input */}
+            <div className="space-y-1.5">
+              <Label className="text-sm font-medium flex items-center gap-1.5">
+                <span className="text-orange-400">⬛</span> Escanear QR da etiqueta do kit
+              </Label>
+              <input
+                ref={scanInputRef}
+                type="text"
+                className="w-full rounded-lg border border-orange-500/40 bg-orange-500/5 px-3 py-2.5 text-sm font-mono text-orange-300 placeholder-orange-900/60 focus:outline-none focus:ring-2 focus:ring-orange-500/40"
+                placeholder="Escaneie o QR aqui e pressione Enter..."
+                value={scanValue}
+                onChange={e => setScanValue(e.target.value.toUpperCase())}
+                onKeyDown={handleScanEnter}
+                autoComplete="off"
+              />
+              <p className="text-xs text-muted-foreground">O scanner deve estar configurado para enviar Enter ao final da leitura</p>
+            </div>
+
             {/* Kit search */}
             <div className="space-y-1.5">
-              <Label className="text-sm font-medium">Selecionar kit</Label>
+              <Label className="text-sm font-medium">Ou buscar kit manualmente</Label>
               <div ref={kitSearchRef} className="relative">
                 <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
                 <Input

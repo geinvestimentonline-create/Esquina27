@@ -1,14 +1,5 @@
 import QRCode from "qrcode";
 
-export interface PrintVariation {
-  sku: string;
-  size: string;
-  productName: string;
-  productColor: string;
-  quantity: number;
-  externalSku?: string | null;
-}
-
 export type PrintLabelSize = "60x40" | "50x25";
 
 const PAGE_SIZE: Record<PrintLabelSize, { w: string; h: string; qrMm: number; fontSize: { sku: string; name: string; tag: string; ext: string }; imgMm: number; gap: string; pad: string }> = {
@@ -23,6 +14,98 @@ const PAGE_SIZE: Record<PrintLabelSize, { w: string; h: string; qrMm: number; fo
     gap: "2mm", pad: "2mm",
   },
 };
+
+// ── Kit labels ──────────────────────────────────────────────────────────────
+
+export interface PrintKit {
+  kitSku: string;
+  name: string;
+  itemsDescription: string;
+}
+
+export async function printKitLabels(
+  kits: PrintKit[],
+  size: PrintLabelSize = "60x40"
+): Promise<void> {
+  const cfg = PAGE_SIZE[size];
+
+  const qrDataUrls: string[] = await Promise.all(
+    kits.map(k =>
+      QRCode.toDataURL(k.kitSku, {
+        margin: 1,
+        width: size === "60x40" ? 200 : 130,
+        color: { dark: "#000", light: "#fff" },
+      })
+    )
+  );
+
+  const labelsHtml = kits
+    .map(
+      (k, i) => `
+    <div class="label">
+      <img src="${qrDataUrls[i]}" alt="QR" />
+      <div class="info">
+        <div class="badge">KIT</div>
+        ${size === "60x40" ? `<div class="name">${k.name}</div>` : ""}
+        <div class="sku">${k.kitSku}</div>
+        <div class="desc">${k.itemsDescription}</div>
+      </div>
+    </div>`
+    )
+    .join("\n");
+
+  const html = `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <title>Etiquetas Kit</title>
+  <style>
+    @page { size: ${cfg.w} ${cfg.h}; margin: 0; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { font-family: Arial, sans-serif; background: white; color: black; width: ${cfg.w}; }
+    .label {
+      width: ${cfg.w}; height: ${cfg.h};
+      display: flex; flex-direction: row; align-items: center;
+      gap: ${cfg.gap}; padding: ${cfg.pad}; overflow: hidden;
+      page-break-after: always;
+    }
+    .label:last-child { page-break-after: auto; }
+    .label img { width: ${cfg.imgMm}mm; height: ${cfg.imgMm}mm; flex-shrink: 0; }
+    .label .info { flex: 1; overflow: hidden; display: flex; flex-direction: column; gap: 1mm; }
+    .badge {
+      font-size: ${cfg.fontSize.tag}; font-weight: bold;
+      background: #ff6b00; color: white;
+      padding: 0.3mm 1.5mm; border-radius: 1mm;
+      display: inline-block; width: fit-content;
+    }
+    .name { font-size: ${cfg.fontSize.name}; font-weight: bold; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sku { font-family: monospace; font-size: ${cfg.fontSize.sku}; font-weight: bold; color: #000; }
+    .desc { font-size: ${cfg.fontSize.ext}; color: #555; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  </style>
+</head>
+<body>
+  ${labelsHtml}
+  <script>window.onload = function() { setTimeout(function() { window.print(); }, 300); };</script>
+</body>
+</html>`;
+
+  const win = window.open("", "_blank", "width=600,height=400");
+  if (!win) { alert("Permita pop-ups para imprimir as etiquetas."); return; }
+  win.document.open();
+  win.document.write(html);
+  win.document.close();
+}
+
+// ── Variation labels ────────────────────────────────────────────────────────
+
+export interface PrintVariation {
+  sku: string;
+  size: string;
+  productName: string;
+  productColor: string;
+  quantity: number;
+  externalSku?: string | null;
+}
 
 export async function printLabels(
   variations: PrintVariation[],

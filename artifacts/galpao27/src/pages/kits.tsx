@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/AuthContext";
-import { Search, Plus, Trash2, Package, X, ChevronDown, ChevronRight } from "lucide-react";
+import { Search, Plus, Trash2, Package, X, ChevronDown, ChevronRight, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
+import { printKitLabels } from "@/lib/print-labels";
 
 interface KitItem {
   id: number;
@@ -282,8 +283,19 @@ export default function KitsPage() {
                 </div>
                 <span className="text-xs text-muted-foreground">{kit.items.length} componente{kit.items.length !== 1 ? "s" : ""}</span>
                 <button
+                  title="Imprimir etiqueta do kit"
+                  onClick={e => {
+                    e.stopPropagation();
+                    const desc = kit.items.map(i => `${i.quantity}x ${i.sku}`).join(" + ");
+                    printKitLabels([{ kitSku: kit.kitSku, name: kit.name, itemsDescription: desc }]);
+                  }}
+                  className="text-muted-foreground hover:text-orange-400 transition-colors ml-1"
+                >
+                  <Printer size={14} />
+                </button>
+                <button
                   onClick={e => { e.stopPropagation(); deleteMutation.mutate(kit.id); }}
-                  className="text-muted-foreground hover:text-red-400 transition-colors ml-2"
+                  className="text-muted-foreground hover:text-red-400 transition-colors ml-1"
                 >
                   <Trash2 size={14} />
                 </button>
