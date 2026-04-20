@@ -15,6 +15,7 @@ import visionRouter from "./vision";
 import tasksRouter from "./tasks";
 import pickingRouter from "./picking";
 import kitsRouter from "./kits";
+import sseRouter from "./sse";
 import leadsRouter from "./leads";
 import prospeccaoRouter from "./prospeccao";
 const router: IRouter = Router();
@@ -35,6 +36,7 @@ router.use(visionRouter);
 router.use(tasksRouter);
 router.use(pickingRouter);
 router.use(kitsRouter);
+router.use(sseRouter);
 router.use(leadsRouter);
 router.use(prospeccaoRouter);
 

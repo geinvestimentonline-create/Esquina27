@@ -31,6 +31,12 @@ import TasksPage from "@/pages/tasks";
 import PickingPage from "@/pages/picking";
 import KitsPage from "@/pages/kits";
 import ProspeccaoPage from "@/pages/prospeccao";
+import { useSSE } from "@/hooks/useSSE";
+
+function SSEConnector() {
+  useSSE();
+  return null;
+}
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -96,6 +102,7 @@ function AppRoutes() {
 
   return (
     <Layout>
+      <SSEConnector />
       <Switch>
         <Route path="/" component={DashboardPage} />
         <Route path="/scan">

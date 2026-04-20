@@ -3,6 +3,7 @@ import { requireAuth } from "../middlewares/auth";
 import { db, productVariationsTable, productsTable, stockMovementsTable, activityLogsTable } from "@workspace/db";
 import { kitsTable, kitItemsTable } from "@workspace/db/schema";
 import { eq, inArray } from "drizzle-orm";
+import { broadcast } from "../lib/sse";
 
 const router = Router();
 
@@ -160,6 +161,7 @@ router.post("/kits/exit", requireAuth, async (req, res): Promise<void> => {
     movements.push({ variationId: item.variationId, sku: v.sku, deducted: deduct, newQty });
   }
 
+  broadcast("stock");
   res.json({ kit: kit.kitSku, kitsQty: qty, movements });
 });
 

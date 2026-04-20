@@ -2,6 +2,7 @@ import { Router } from "express";
 import { db, teamTasksTable, usersTable } from "@workspace/db";
 import { eq, or, isNull, desc, and } from "drizzle-orm";
 import { requireAuth } from "../middlewares/auth";
+import { broadcast } from "../lib/sse";
 
 const router = Router();
 
@@ -65,6 +66,7 @@ router.post("/tasks", requireAuth, async (req, res): Promise<void> => {
   const allUsers = await db.select({ id: usersTable.id, name: usersTable.name }).from(usersTable);
   const userMap = Object.fromEntries(allUsers.map(u => [u.id, u.name]));
 
+  broadcast("tasks");
   res.status(201).json({
     id: task.id,
     message: task.message,
@@ -104,6 +106,7 @@ router.patch("/tasks/:id/complete", requireAuth, async (req, res): Promise<void>
     completedByUserId: completed ? userId : null,
   }).where(eq(teamTasksTable.id, taskId));
 
+  broadcast("tasks");
   res.json({ success: true, completed });
 });
 
@@ -117,6 +120,7 @@ router.delete("/tasks/:id", requireAuth, async (req, res): Promise<void> => {
 
   const taskId = parseInt(req.params.id);
   await db.delete(teamTasksTable).where(eq(teamTasksTable.id, taskId));
+  broadcast("tasks");
   res.json({ success: true });
 });
 

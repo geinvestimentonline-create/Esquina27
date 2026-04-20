@@ -3,6 +3,7 @@ import { db, productsTable, productVariationsTable, stockMovementsTable, activit
 import { eq, desc, count, sql } from "drizzle-orm";
 import { requireAuth } from "../middlewares/auth";
 import { CreateMovementBody, ListMovementsQueryParams } from "@workspace/api-zod";
+import { broadcast } from "../lib/sse";
 import { invalidateVariationsCache } from "./variations";
 
 const router = Router();
@@ -110,6 +111,7 @@ router.post("/movements", requireAuth, async (req, res): Promise<void> => {
     size: variation.size,
     userName: user?.name ?? "",
   });
+  broadcast("stock");
 });
 
 // Adjustment: sets stock to an exact count (correction)
@@ -167,6 +169,7 @@ router.post("/adjustments", requireAuth, async (req, res): Promise<void> => {
     size: variation.size,
     userName: user?.name ?? "",
   });
+  broadcast("stock");
 });
 
 export default router;
