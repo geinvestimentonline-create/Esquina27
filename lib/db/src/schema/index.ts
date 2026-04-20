@@ -6,3 +6,4 @@ export * from "./tasks";
 export * from "./picking";
 export * from "./leads";
 export * from "./kits";
+export * from "./ponto";

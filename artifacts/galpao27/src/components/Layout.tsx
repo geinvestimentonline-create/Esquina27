@@ -30,6 +30,7 @@ import {
   ListTodo,
   ScanBarcode,
   MapPin,
+  Clock,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -78,6 +79,7 @@ const navItems: NavItem[] = [
   { label: "Etiquetas em Lote", href: "/labels-batch", icon: <Tag size={18} />, permission: "qrPrinting" },
   { label: "Modo Operador", href: "/mobile", icon: <Smartphone size={18} />, permission: "mobileView" },
   { label: "Prospecção", href: "/prospeccao", icon: <MapPin size={18} />, masterOnly: true },
+  { label: "Ponto Eletrônico", href: "/ponto", icon: <Clock size={18} /> },
   { label: "Produtos Master", href: "/master-products", icon: <ShieldAlert size={18} />, masterOnly: true },
   { label: "Usuários", href: "/users", icon: <Users size={18} />, masterOnly: true },
   { label: "Configurações", href: "/settings", icon: <Settings size={18} /> },

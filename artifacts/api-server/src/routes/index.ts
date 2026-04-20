@@ -19,6 +19,7 @@ import sseRouter from "./sse";
 import leadsRouter from "./leads";
 import prospeccaoRouter from "./prospeccao";
 import pushRouter from "./push";
+import pontoRouter from "./ponto";
 const router: IRouter = Router();
 
 router.use(healthRouter);
@@ -41,5 +42,6 @@ router.use(sseRouter);
 router.use(leadsRouter);
 router.use(prospeccaoRouter);
 router.use(pushRouter);
+router.use(pontoRouter);
 
 export default router;

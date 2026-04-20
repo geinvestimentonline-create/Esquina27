@@ -25,3 +25,21 @@ pnpm workspace monorepo using TypeScript. Each package manages its own dependenc
 - `pnpm --filter @workspace/api-server run dev` — run API server locally
 
 See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details.
+
+## Galpão 27 Features
+
+### Ponto Eletrônico (QR Time Clock)
+- Tables: `company_sessions`, `time_records`
+- Schema: `lib/db/src/schema/ponto.ts`
+- Routes: `artifacts/api-server/src/routes/ponto.ts`
+- Frontend: `artifacts/galpao27/src/pages/ponto.tsx`
+- Anti-fraud: HMAC-SHA256 rotating token (30s window), geolocation radius validation
+- Flow: master opens company → QR displays (refreshes every 30s) → employees scan → punch recorded
+- `sem_abertura` status: employees who arrive before opening are not penalized
+- Endpoints: GET /api/ponto/session, GET /api/ponto/qr, POST /api/ponto/open, POST /api/ponto/close, POST /api/ponto/clock, GET /api/ponto/my-records, GET /api/ponto/admin
+
+### Web Push Notifications
+- VAPID keys stored as env vars: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_EMAIL
+- Table: `push_subscriptions`
+- Service worker: `artifacts/galpao27/public/sw.js`
+- Push sender: `artifacts/api-server/src/lib/push.ts`

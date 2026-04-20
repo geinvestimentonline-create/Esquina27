@@ -31,6 +31,7 @@ import TasksPage from "@/pages/tasks";
 import PickingPage from "@/pages/picking";
 import KitsPage from "@/pages/kits";
 import ProspeccaoPage from "@/pages/prospeccao";
+import PontoPage from "@/pages/ponto";
 import { useSSE } from "@/hooks/useSSE";
 
 function SSEConnector() {
@@ -163,6 +164,7 @@ function AppRoutes() {
         <Route path="/prospeccao">
           <Guard masterOnly><ProspeccaoPage /></Guard>
         </Route>
+        <Route path="/ponto" component={PontoPage} />
         <Route component={NotFound} />
       </Switch>
     </Layout>
