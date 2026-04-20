@@ -1,35 +1,32 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/AuthContext";
 import { QRCodeSVG } from "qrcode.react";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 import {
-  LogIn, LogOut, Coffee, RotateCcw, Building2, Lock, QrCode,
-  Clock, CheckCircle2, AlertTriangle, MapPin, RefreshCw, Users,
-  ChevronDown, ShieldCheck, Timer
+  LogIn, LogOut, Coffee, RotateCcw, QrCode,
+  Clock, AlertTriangle, MapPin, RefreshCw, Users,
+  ShieldCheck, Timer, Settings, CheckCircle2
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { format, parseISO } from "date-fns";
 import { ptBR } from "date-fns/locale";
 
-// ─── Types ───────────────────────────────────────────────────────────────────
-interface SessionStatus {
-  open: boolean;
-  sessionId?: number;
-  openedAt?: string;
-  openedBy?: string;
-  lat?: number;
-  lng?: number;
-  radiusMeters?: number;
-}
-
+// ─── Types ────────────────────────────────────────────────────────────────────
 interface QrData {
   token: string;
   qrData: string;
   expiresInMs: number;
-  sessionId: number;
-  openedAt: string;
+  hasLocation: boolean;
+  radiusMeters: number;
+}
+
+interface CompanyConfig {
+  lat: number | null;
+  lng: number | null;
+  radiusMeters: number;
+  updatedAt: string;
 }
 
 interface TimeRecord {
@@ -39,73 +36,68 @@ interface TimeRecord {
   status: string;
   notes?: string;
   userName?: string;
+  userId?: number;
 }
 
-// ─── API helpers ─────────────────────────────────────────────────────────────
+// ─── API helpers ──────────────────────────────────────────────────────────────
 async function apiFetch<T>(url: string, opts?: RequestInit): Promise<T> {
   const res = await fetch(url, { credentials: "include", ...opts });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.error || `Erro ${res.status}`);
+    throw new Error((body as { error?: string }).error || `Erro ${res.status}`);
   }
-  return res.json();
+  return res.json() as Promise<T>;
 }
 
-function getLocation(): Promise<{ lat: number; lng: number } | null> {
+function getLocation(timeoutMs = 3000): Promise<{ lat: number; lng: number } | null> {
   return new Promise(resolve => {
     if (!navigator.geolocation) { resolve(null); return; }
-    const timer = setTimeout(() => resolve(null), 2000);
+    const timer = setTimeout(() => resolve(null), timeoutMs);
     navigator.geolocation.getCurrentPosition(
       pos => { clearTimeout(timer); resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }); },
       () => { clearTimeout(timer); resolve(null); },
-      { timeout: 2000, maximumAge: 30000 }
+      { timeout: timeoutMs, maximumAge: 30000 }
     );
   });
 }
 
 // ─── Labels ──────────────────────────────────────────────────────────────────
 const TYPE_LABELS: Record<string, { label: string; icon: React.ReactNode; color: string }> = {
-  entrada: { label: "Entrada", icon: <LogIn size={16} />, color: "text-emerald-400" },
-  saida: { label: "Saída", icon: <LogOut size={16} />, color: "text-red-400" },
-  intervalo_inicio: { label: "Início intervalo", icon: <Coffee size={16} />, color: "text-amber-400" },
-  intervalo_fim: { label: "Fim intervalo", icon: <RotateCcw size={16} />, color: "text-blue-400" },
+  entrada:          { label: "Entrada",           icon: <LogIn size={16} />,     color: "text-emerald-400" },
+  saida:            { label: "Saída",              icon: <LogOut size={16} />,    color: "text-red-400" },
+  intervalo_inicio: { label: "Início intervalo",   icon: <Coffee size={16} />,    color: "text-amber-400" },
+  intervalo_fim:    { label: "Fim intervalo",      icon: <RotateCcw size={16} />, color: "text-blue-400" },
 };
 
 const STATUS_LABELS: Record<string, { label: string; color: string }> = {
-  ok: { label: "OK", color: "text-emerald-400" },
-  fora_do_local: { label: "Fora do local", color: "text-amber-400" },
-  sem_abertura: { label: "Aguard. abertura", color: "text-amber-400" },
-  sem_localizacao: { label: "Sem localização", color: "text-muted-foreground" },
+  ok:              { label: "OK",               color: "text-emerald-400" },
+  fora_do_local:   { label: "Fora do local",    color: "text-amber-400" },
+  sem_localizacao: { label: "Sem localização",  color: "text-muted-foreground" },
 };
 
 // ─── Main page ────────────────────────────────────────────────────────────────
 type Tab = "bater" | "qr" | "historico" | "admin";
 
 export default function PontoPage() {
-  const { user, isMaster } = useAuth();
+  const { isMaster } = useAuth();
   const [activeTab, setActiveTab] = useState<Tab>("bater");
 
   return (
     <div className="p-4 max-w-2xl mx-auto space-y-4">
       <div>
         <h1 className="text-2xl font-bold text-foreground">Controle de Ponto</h1>
-        <p className="text-muted-foreground text-sm">
-          Registre sua entrada, saída e intervalos
-        </p>
+        <p className="text-muted-foreground text-sm">Registre entrada, saída e intervalos</p>
       </div>
 
-      {/* Tabs */}
       <div className="flex gap-1 bg-card border border-card-border rounded-xl p-1">
         <TabBtn active={activeTab === "bater"} onClick={() => setActiveTab("bater")}>
           <Clock size={14} /> Bater ponto
         </TabBtn>
-        {isMaster && (
-          <TabBtn active={activeTab === "qr"} onClick={() => setActiveTab("qr")}>
-            <QrCode size={14} /> QR da empresa
-          </TabBtn>
-        )}
+        <TabBtn active={activeTab === "qr"} onClick={() => setActiveTab("qr")}>
+          <QrCode size={14} /> QR code
+        </TabBtn>
         <TabBtn active={activeTab === "historico"} onClick={() => setActiveTab("historico")}>
-          <Clock size={14} /> Meu histórico
+          <Clock size={14} /> Histórico
         </TabBtn>
         {isMaster && (
           <TabBtn active={activeTab === "admin"} onClick={() => setActiveTab("admin")}>
@@ -114,10 +106,10 @@ export default function PontoPage() {
         )}
       </div>
 
-      {activeTab === "bater" && <ClockInPanel />}
-      {activeTab === "qr" && isMaster && <QRPanel />}
+      {activeTab === "bater"    && <ClockInPanel />}
+      {activeTab === "qr"       && <QRPanel />}
       {activeTab === "historico" && <MyHistoryPanel />}
-      {activeTab === "admin" && isMaster && <AdminPanel />}
+      {activeTab === "admin"    && isMaster && <AdminPanel />}
     </div>
   );
 }
@@ -127,13 +119,10 @@ function TabBtn({ active, onClick, children }: {
 }) {
   return (
     <button
-      type="button"
-      onClick={onClick}
+      type="button" onClick={onClick}
       className={cn(
         "flex-1 flex items-center justify-center gap-1.5 text-xs py-2 px-2 rounded-lg font-medium transition-colors",
-        active
-          ? "bg-primary text-primary-foreground"
-          : "text-muted-foreground hover:text-foreground"
+        active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
       )}
     >
       {children}
@@ -141,30 +130,23 @@ function TabBtn({ active, onClick, children }: {
   );
 }
 
-// ─── Clock-in panel ──────────────────────────────────────────────────────────
+// ─── Clock-in panel ───────────────────────────────────────────────────────────
 function ClockInPanel() {
   const { toast } = useToast();
-  const [selectedType, setSelectedType] = useState<string>("entrada");
+  const [selectedType, setSelectedType] = useState("entrada");
   const [scanning, setScanning] = useState(false);
   const [manualToken, setManualToken] = useState("");
   const [showManual, setShowManual] = useState(false);
   const [loading, setLoading] = useState(false);
   const scannerRef = useRef<HTMLDivElement>(null);
   const html5QrRef = useRef<unknown>(null);
-
-  const { data: session } = useQuery<SessionStatus>({
-    queryKey: ["ponto-session"],
-    queryFn: () => apiFetch("/api/ponto/session"),
-    refetchInterval: 30000,
-  });
+  const qc = useQueryClient();
 
   const { data: myRecords = [] } = useQuery<TimeRecord[]>({
     queryKey: ["ponto-my-records"],
     queryFn: () => apiFetch("/api/ponto/my-records?days=1"),
     refetchInterval: 30000,
   });
-
-  const qc = useQueryClient();
 
   async function clockIn(token: string) {
     setLoading(true);
@@ -183,6 +165,7 @@ function ClockInPanel() {
         toast({ title: "Aviso de localização", description: data.locationWarning, variant: "destructive" });
       }
       qc.invalidateQueries({ queryKey: ["ponto-my-records"] });
+      qc.invalidateQueries({ queryKey: ["ponto-admin"] });
     } catch (err: unknown) {
       toast({ title: "Erro", description: (err as Error).message, variant: "destructive" });
     } finally {
@@ -231,39 +214,21 @@ function ClockInPanel() {
     setScanning(false);
   }
 
-  // Cleanup on unmount
   useEffect(() => () => { stopScanner(); }, []);
 
-  const todayRecords = myRecords.filter(r => {
-    const d = new Date(r.recordedAt);
-    return d.toDateString() === new Date().toDateString();
-  });
+  const todayRecords = myRecords.filter(r =>
+    new Date(r.recordedAt).toDateString() === new Date().toDateString()
+  );
 
   return (
     <div className="space-y-4">
-      {/* Session status */}
-      <div className={cn(
-        "flex items-center gap-3 rounded-xl border px-4 py-3",
-        session?.open
-          ? "border-emerald-500/30 bg-emerald-500/5"
-          : "border-amber-500/30 bg-amber-500/5"
-      )}>
-        {session?.open
-          ? <ShieldCheck size={18} className="text-emerald-400" />
-          : <Lock size={18} className="text-amber-400" />
-        }
+      {/* Info box */}
+      <div className="flex items-start gap-3 rounded-xl border border-primary/20 bg-primary/5 px-4 py-3">
+        <ShieldCheck size={18} className="text-primary mt-0.5 shrink-0" />
         <div>
-          <p className="text-sm font-medium text-foreground">
-            {session?.open
-              ? `Empresa aberta por ${session.openedBy}`
-              : "Empresa ainda não foi aberta hoje"
-            }
-          </p>
-          <p className="text-xs text-muted-foreground">
-            {session?.open && session.openedAt
-              ? `Desde ${format(parseISO(session.openedAt), "HH:mm", { locale: ptBR })}`
-              : "Você ainda pode bater o ponto — não contará como atraso"
-            }
+          <p className="text-sm font-medium text-foreground">Ponto disponível a qualquer hora</p>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Escaneie o QR code da aba "QR code" ou peça para alguém mostrar na tela
           </p>
         </div>
       </div>
@@ -272,9 +237,7 @@ function ClockInPanel() {
       <div className="grid grid-cols-2 gap-2">
         {Object.entries(TYPE_LABELS).map(([type, { label, icon, color }]) => (
           <button
-            key={type}
-            type="button"
-            onClick={() => setSelectedType(type)}
+            key={type} type="button" onClick={() => setSelectedType(type)}
             className={cn(
               "flex items-center gap-2 rounded-xl border px-4 py-3 text-sm font-medium transition-all",
               selectedType === type
@@ -288,7 +251,7 @@ function ClockInPanel() {
         ))}
       </div>
 
-      {/* Scanner area */}
+      {/* Scanner */}
       {scanning ? (
         <div className="space-y-3">
           <div id="ponto-qr-reader" ref={scannerRef} className="rounded-xl overflow-hidden border border-border" />
@@ -296,11 +259,7 @@ function ClockInPanel() {
         </div>
       ) : (
         <div className="space-y-2">
-          <Button
-            className="w-full h-14 text-base gap-2"
-            disabled={loading}
-            onClick={startScanner}
-          >
+          <Button className="w-full h-14 text-base gap-2" disabled={loading} onClick={startScanner}>
             <QrCode size={20} />
             {loading ? "Registrando..." : `Escanear QR — ${TYPE_LABELS[selectedType]?.label}`}
           </Button>
@@ -318,16 +277,13 @@ function ClockInPanel() {
         <div className="flex gap-2">
           <input
             type="text"
-            placeholder="Digite o código de 8 dígitos"
+            placeholder="Código de 8 dígitos"
             value={manualToken}
             onChange={e => setManualToken(e.target.value.toUpperCase())}
             className="flex-1 bg-background border border-border rounded-lg px-3 py-2 text-sm font-mono tracking-widest text-center"
             maxLength={8}
           />
-          <Button
-            disabled={manualToken.length < 6 || loading}
-            onClick={() => clockIn(manualToken)}
-          >
+          <Button disabled={manualToken.length < 6 || loading} onClick={() => clockIn(manualToken)}>
             OK
           </Button>
         </div>
@@ -345,9 +301,7 @@ function ClockInPanel() {
                 <div key={r.id} className="flex items-center gap-2 text-sm">
                   <span className={tl?.color}>{tl?.icon}</span>
                   <span className="font-medium text-foreground">{tl?.label}</span>
-                  <span className="text-muted-foreground ml-auto">
-                    {format(parseISO(r.recordedAt), "HH:mm")}
-                  </span>
+                  <span className="text-muted-foreground ml-auto font-mono">{format(parseISO(r.recordedAt), "HH:mm")}</span>
                   <span className={cn("text-xs", sl.color)}>{sl.label}</span>
                 </div>
               );
@@ -359,120 +313,94 @@ function ClockInPanel() {
   );
 }
 
-// ─── QR display panel (master) ───────────────────────────────────────────────
+// ─── QR display panel (always available) ──────────────────────────────────────
 function QRPanel() {
+  const { isMaster } = useAuth();
   const { toast } = useToast();
   const qc = useQueryClient();
-  const [openLoading, setOpenLoading] = useState(false);
-
-  const { data: session, refetch: refetchSession } = useQuery<SessionStatus>({
-    queryKey: ["ponto-session"],
-    queryFn: () => apiFetch("/api/ponto/session"),
-    refetchInterval: 30000,
-  });
+  const [showSettings, setShowSettings] = useState(false);
+  const [savingLocation, setSavingLocation] = useState(false);
+  const [radiusInput, setRadiusInput] = useState("200");
 
   const { data: qrData, refetch: refetchQr } = useQuery<QrData>({
     queryKey: ["ponto-qr"],
     queryFn: () => apiFetch("/api/ponto/qr"),
-    enabled: session?.open === true,
     refetchInterval: 30000,
     staleTime: 0,
   });
 
-  // Countdown timer
+  const { data: cfg } = useQuery<CompanyConfig>({
+    queryKey: ["ponto-config"],
+    queryFn: () => apiFetch("/api/ponto/config"),
+    enabled: isMaster,
+  });
+
+  // Countdown
   const [countdown, setCountdown] = useState(30);
   useEffect(() => {
     if (!qrData) return;
     const initial = Math.ceil(qrData.expiresInMs / 1000);
     setCountdown(initial);
-    const interval = setInterval(() => {
+    const iv = setInterval(() => {
       setCountdown(prev => {
-        if (prev <= 1) {
-          refetchQr();
-          return 30;
-        }
+        if (prev <= 1) { refetchQr(); return 30; }
         return prev - 1;
       });
     }, 1000);
-    return () => clearInterval(interval);
+    return () => clearInterval(iv);
   }, [qrData?.token, refetchQr]);
 
-  async function openCompany() {
-    setOpenLoading(true);
+  async function saveLocation() {
+    setSavingLocation(true);
     try {
       const loc = await getLocation();
-      await apiFetch("/api/ponto/open", {
-        method: "POST",
+      if (!loc) {
+        toast({ title: "Localização não disponível", description: "Ative o GPS e tente novamente.", variant: "destructive" });
+        return;
+      }
+      await apiFetch("/api/ponto/config", {
+        method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ lat: loc?.lat, lng: loc?.lng }),
+        body: JSON.stringify({ lat: loc.lat, lng: loc.lng, radiusMeters: parseInt(radiusInput) || 200 }),
       });
-      toast({ title: "Empresa aberta! QR code disponível." });
-      await refetchSession();
-      await qc.invalidateQueries({ queryKey: ["ponto-qr"] });
+      toast({ title: "Localização da empresa salva!" });
+      qc.invalidateQueries({ queryKey: ["ponto-config"] });
+      qc.invalidateQueries({ queryKey: ["ponto-qr"] });
+      setShowSettings(false);
     } catch (err: unknown) {
       toast({ title: "Erro", description: (err as Error).message, variant: "destructive" });
     } finally {
-      setOpenLoading(false);
+      setSavingLocation(false);
     }
   }
 
-  async function closeCompany() {
+  async function clearLocation() {
     try {
-      await apiFetch("/api/ponto/close", { method: "POST" });
-      toast({ title: "Empresa fechada." });
-      refetchSession();
-      qc.invalidateQueries({ queryKey: ["ponto-session"] });
+      await apiFetch("/api/ponto/config", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lat: null, lng: null, radiusMeters: 200 }),
+      });
+      toast({ title: "Localização removida — validação de GPS desativada" });
+      qc.invalidateQueries({ queryKey: ["ponto-config"] });
       qc.invalidateQueries({ queryKey: ["ponto-qr"] });
     } catch (err: unknown) {
       toast({ title: "Erro", description: (err as Error).message, variant: "destructive" });
     }
   }
 
-  if (!session?.open) {
-    return (
-      <div className="space-y-4">
-        <div className="bg-card border border-card-border rounded-xl p-6 text-center space-y-4">
-          <Building2 size={40} className="mx-auto text-muted-foreground opacity-40" />
-          <div>
-            <p className="font-semibold text-foreground">Empresa ainda não aberta hoje</p>
-            <p className="text-sm text-muted-foreground mt-1">
-              Ao abrir, o QR code rotativo ficará disponível na entrada para a equipe bater o ponto
-            </p>
-          </div>
-          <Button
-            className="w-full h-12 text-base gap-2"
-            onClick={openCompany}
-            disabled={openLoading}
-          >
-            <Building2 size={18} />
-            {openLoading ? "Abrindo..." : "Abrir empresa e gerar QR"}
-          </Button>
-        </div>
-        <div className="bg-card border border-card-border rounded-xl p-4 space-y-2 text-sm text-muted-foreground">
-          <p className="font-semibold text-foreground flex items-center gap-2">
-            <ShieldCheck size={14} className="text-primary" /> Como funciona o anti-fraude
-          </p>
-          <ul className="space-y-1.5 list-disc list-inside text-xs">
-            <li>O QR code só existe depois que você abrir a empresa</li>
-            <li>O código troca a cada <strong className="text-foreground">30 segundos</strong> — impossível compartilhar foto</li>
-            <li>Quem chegou antes da abertura não é prejudicado (ponto salvo sem marcar atraso)</li>
-            <li>Localização do celular é registrada para conferência</li>
-          </ul>
-        </div>
-      </div>
-    );
+  if (!qrData) {
+    return <div className="text-center py-12 text-muted-foreground text-sm">Carregando QR...</div>;
   }
 
   return (
     <div className="space-y-4">
-      {/* QR code card */}
+      {/* QR card */}
       <div className="bg-card border border-card-border rounded-xl p-4 space-y-4">
         <div className="flex items-center justify-between">
           <div>
-            <p className="font-semibold text-foreground">QR Code da Empresa</p>
-            <p className="text-xs text-muted-foreground">
-              Aberto às {session.openedAt ? format(parseISO(session.openedAt), "HH:mm") : ""}
-            </p>
+            <p className="font-semibold text-foreground">QR Code do Ponto</p>
+            <p className="text-xs text-muted-foreground">Atualiza automaticamente a cada 30s</p>
           </div>
           <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <Timer size={12} />
@@ -482,56 +410,95 @@ function QRPanel() {
           </div>
         </div>
 
-        {qrData && (
-          <div className="flex flex-col items-center gap-4">
-            {/* Large QR for display at entrance */}
-            <div className="bg-white p-4 rounded-xl">
-              <QRCodeSVG
-                value={qrData.qrData}
-                size={220}
-                level="M"
-                includeMargin={false}
-              />
-            </div>
-            <div className="text-center">
-              <p className="font-mono text-2xl font-bold tracking-[0.4em] text-foreground">
-                {qrData.token}
-              </p>
-              <p className="text-xs text-muted-foreground mt-1">
-                Código manual (para quem não consegue escanear)
-              </p>
-            </div>
-
-            {/* Progress bar */}
-            <div className="w-full h-1.5 bg-border rounded-full overflow-hidden">
-              <div
-                className={cn(
-                  "h-full rounded-full transition-all",
-                  countdown <= 5 ? "bg-red-500" : "bg-primary"
-                )}
-                style={{ width: `${(countdown / 30) * 100}%` }}
-              />
-            </div>
+        <div className="flex flex-col items-center gap-4">
+          <div className="bg-white p-4 rounded-xl shadow-sm">
+            <QRCodeSVG value={qrData.qrData} size={220} level="M" includeMargin={false} />
           </div>
-        )}
+          <div className="text-center">
+            <p className="font-mono text-2xl font-bold tracking-[0.4em] text-foreground">
+              {qrData.token}
+            </p>
+            <p className="text-xs text-muted-foreground mt-1">Código para entrada manual</p>
+          </div>
+
+          {/* Countdown bar */}
+          <div className="w-full h-1.5 bg-border rounded-full overflow-hidden">
+            <div
+              className={cn("h-full rounded-full transition-all", countdown <= 5 ? "bg-red-500" : "bg-primary")}
+              style={{ width: `${(countdown / 30) * 100}%` }}
+            />
+          </div>
+        </div>
       </div>
 
-      {/* Location indicator */}
-      {session.lat && (
-        <div className="flex items-center gap-2 text-xs text-muted-foreground bg-card border border-card-border rounded-lg px-3 py-2">
-          <MapPin size={12} className="text-primary" />
-          Localização registrada — raio de {session.radiusMeters}m
+      {/* Anti-fraud info */}
+      <div className="bg-card border border-card-border rounded-xl p-4 space-y-2 text-sm">
+        <p className="font-semibold text-foreground flex items-center gap-2">
+          <ShieldCheck size={14} className="text-primary" /> Anti-fraude
+        </p>
+        <ul className="text-xs text-muted-foreground space-y-1 list-disc list-inside">
+          <li>Código muda a cada <strong className="text-foreground">30 segundos</strong> — foto não funciona</li>
+          <li>Qualquer funcionário pode abrir esta tela e mostrar para colegas</li>
+          {qrData.hasLocation
+            ? <li><span className="text-emerald-400">Localização ativa</span> — raio de {qrData.radiusMeters}m validado</li>
+            : <li>Localização não configurada — GPS não validado</li>
+          }
+        </ul>
+      </div>
+
+      {/* Location settings (master only) */}
+      {isMaster && (
+        <div className="bg-card border border-card-border rounded-xl overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowSettings(v => !v)}
+            className="w-full flex items-center gap-2 px-4 py-3 text-sm font-medium text-foreground hover:bg-border/20 transition-colors"
+          >
+            <Settings size={14} className="text-muted-foreground" />
+            Configurar localização da empresa
+            <span className={cn(
+              "ml-auto text-xs px-2 py-0.5 rounded-full",
+              qrData.hasLocation ? "bg-emerald-500/20 text-emerald-400" : "bg-muted text-muted-foreground"
+            )}>
+              {qrData.hasLocation ? "Ativa" : "Desativada"}
+            </span>
+          </button>
+
+          {showSettings && (
+            <div className="px-4 pb-4 space-y-3 border-t border-border/50">
+              <p className="text-xs text-muted-foreground pt-3">
+                Salva as coordenadas do celular agora como localização da empresa. Funcionários fora do raio serão marcados como "Fora do local".
+              </p>
+              {cfg?.lat && (
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <MapPin size={12} className="text-primary" />
+                  Salvo: {cfg.lat.toFixed(5)}, {cfg.lng?.toFixed(5)} · raio {cfg.radiusMeters}m
+                </div>
+              )}
+              <div className="flex items-center gap-2">
+                <label className="text-xs text-muted-foreground whitespace-nowrap">Raio (m):</label>
+                <input
+                  type="number" value={radiusInput}
+                  onChange={e => setRadiusInput(e.target.value)}
+                  className="w-20 bg-background border border-border rounded px-2 py-1 text-sm"
+                  min="50" max="2000"
+                />
+              </div>
+              <div className="flex gap-2">
+                <Button className="flex-1 gap-2" onClick={saveLocation} disabled={savingLocation}>
+                  <MapPin size={14} />
+                  {savingLocation ? "Salvando..." : "Usar minha localização atual"}
+                </Button>
+                {cfg?.lat && (
+                  <Button variant="outline" className="border-destructive/30 text-destructive" onClick={clearLocation}>
+                    Remover
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       )}
-
-      <Button
-        variant="outline"
-        className="w-full border-destructive/30 text-destructive hover:bg-destructive/10"
-        onClick={closeCompany}
-      >
-        <Lock size={14} className="mr-2" />
-        Fechar empresa
-      </Button>
     </div>
   );
 }
@@ -544,7 +511,6 @@ function MyHistoryPanel() {
     refetchInterval: 60000,
   });
 
-  // Group by day
   const byDay = records.reduce<Record<string, TimeRecord[]>>((acc, r) => {
     const day = r.recordedAt.slice(0, 10);
     if (!acc[day]) acc[day] = [];
@@ -577,9 +543,7 @@ function MyHistoryPanel() {
               <div key={r.id} className="flex items-center gap-2 text-sm">
                 <span className={tl?.color}>{tl?.icon}</span>
                 <span className="text-foreground">{tl?.label}</span>
-                <span className="text-muted-foreground ml-auto font-mono">
-                  {format(parseISO(r.recordedAt), "HH:mm")}
-                </span>
+                <span className="text-muted-foreground ml-auto font-mono">{format(parseISO(r.recordedAt), "HH:mm")}</span>
                 <span className={cn("text-xs", sl.color)}>{sl.label}</span>
               </div>
             );
@@ -590,7 +554,7 @@ function MyHistoryPanel() {
   );
 }
 
-// ─── Admin panel ─────────────────────────────────────────────────────────────
+// ─── Admin panel ──────────────────────────────────────────────────────────────
 function AdminPanel() {
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
 
@@ -600,7 +564,6 @@ function AdminPanel() {
     refetchInterval: 30000,
   });
 
-  // Group by user
   const byUser = records.reduce<Record<string, { name: string; records: TimeRecord[] }>>((acc, r) => {
     const key = String(r.userId);
     if (!acc[key]) acc[key] = { name: r.userName ?? "", records: [] };
@@ -612,9 +575,7 @@ function AdminPanel() {
     <div className="space-y-4">
       <div className="flex items-center gap-2">
         <input
-          type="date"
-          value={date}
-          onChange={e => setDate(e.target.value)}
+          type="date" value={date} onChange={e => setDate(e.target.value)}
           className="flex-1 bg-background border border-border rounded-lg px-3 py-2 text-sm"
         />
         <Button variant="outline" size="icon" onClick={() => refetch()}>
@@ -647,12 +608,8 @@ function AdminPanel() {
                   <div key={r.id} className="flex items-center gap-2 text-sm">
                     <span className={tl?.color}>{tl?.icon}</span>
                     <span className="text-foreground">{tl?.label}</span>
-                    {r.status !== "ok" && (
-                      <AlertTriangle size={12} className={cn("ml-0.5", sl.color)} />
-                    )}
-                    <span className="text-muted-foreground ml-auto font-mono">
-                      {format(parseISO(r.recordedAt), "HH:mm")}
-                    </span>
+                    {r.status !== "ok" && <AlertTriangle size={12} className={cn("ml-0.5", sl.color)} />}
+                    <span className="text-muted-foreground ml-auto font-mono">{format(parseISO(r.recordedAt), "HH:mm")}</span>
                     <span className={cn("text-xs", sl.color)}>{sl.label}</span>
                   </div>
                 );

@@ -1,13 +1,13 @@
 import { Router } from "express";
-import { createHmac, randomBytes } from "crypto";
-import { db, companySessionsTable, timeRecordsTable, usersTable } from "@workspace/db";
-import { eq, and, desc, gte, lte, sql } from "drizzle-orm";
+import { createHmac } from "crypto";
+import { db, companyConfigTable, timeRecordsTable, usersTable } from "@workspace/db";
+import { eq, and, desc, gte, sql } from "drizzle-orm";
 import { requireAuth } from "../middlewares/auth";
 import { logger } from "../lib/logger";
 
 const router = Router();
 
-// ─── TOTP helpers ────────────────────────────────────────────────────────────
+// ─── TOTP helpers ─────────────────────────────────────────────────────────────
 const WINDOW_SECS = 30;
 
 function generateToken(secret: string, ts: number = Date.now()): string {
@@ -21,7 +21,6 @@ function generateToken(secret: string, ts: number = Date.now()): string {
 
 function validateToken(secret: string, token: string): boolean {
   const now = Date.now();
-  // Accept current window ±1 (90s grace for clock drift + scan time)
   for (let offset = -1; offset <= 1; offset++) {
     const ts = now + offset * WINDOW_SECS * 1000;
     if (generateToken(secret, ts) === token.toUpperCase()) return true;
@@ -41,65 +40,52 @@ function distanceMeters(lat1: number, lng1: number, lat2: number, lng2: number):
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-function todayStr(): string {
-  return new Date().toISOString().slice(0, 10);
+// ─── Get or seed company config ───────────────────────────────────────────────
+async function getConfig() {
+  const [cfg] = await db.select().from(companyConfigTable).limit(1);
+  return cfg;
 }
 
-// ─── GET /api/ponto/session — today's session status ─────────────────────────
-router.get("/ponto/session", requireAuth, async (req, res): Promise<void> => {
-  const today = todayStr();
-  const [session] = await db
-    .select()
-    .from(companySessionsTable)
-    .where(eq(companySessionsTable.date, today))
-    .orderBy(desc(companySessionsTable.openedAt))
-    .limit(1);
-
-  if (!session) {
-    res.json({ open: false });
-    return;
-  }
-
-  const opener = await db
-    .select({ name: usersTable.name })
-    .from(usersTable)
-    .where(eq(usersTable.id, session.openedBy));
-
+// ─── GET /api/ponto/config — company location config (master) ─────────────────
+router.get("/ponto/config", requireAuth, async (req, res): Promise<void> => {
+  const cfg = await getConfig();
+  if (!cfg) { res.status(500).json({ error: "Configuração não encontrada" }); return; }
   res.json({
-    open: !session.closedAt,
-    sessionId: session.id,
-    openedAt: session.openedAt.toISOString(),
-    openedBy: opener[0]?.name ?? "",
-    lat: session.lat,
-    lng: session.lng,
-    radiusMeters: session.radiusMeters,
+    lat: cfg.lat,
+    lng: cfg.lng,
+    radiusMeters: cfg.radiusMeters,
+    updatedAt: cfg.updatedAt.toISOString(),
   });
 });
 
-// ─── GET /api/ponto/qr — current token + expiry (master only) ─────────────────
-router.get("/ponto/qr", requireAuth, async (req, res): Promise<void> => {
+// ─── PUT /api/ponto/config — update location (master) ────────────────────────
+router.put("/ponto/config", requireAuth, async (req, res): Promise<void> => {
   const userId = req.session!.userId!;
   const [me] = await db.select().from(usersTable).where(eq(usersTable.id, userId));
-  if (me?.role !== "master") {
-    res.status(403).json({ error: "Apenas administradores podem ver o QR" });
-    return;
-  }
+  if (me?.role !== "master") { res.status(403).json({ error: "Sem permissão" }); return; }
 
-  const today = todayStr();
-  const [session] = await db
-    .select()
-    .from(companySessionsTable)
-    .where(and(eq(companySessionsTable.date, today), sql`closed_at IS NULL`))
-    .orderBy(desc(companySessionsTable.openedAt))
-    .limit(1);
+  const { lat, lng, radiusMeters } = req.body;
+  const cfg = await getConfig();
+  if (!cfg) { res.status(500).json({ error: "Configuração não encontrada" }); return; }
 
-  if (!session) {
-    res.status(404).json({ error: "Empresa ainda não foi aberta hoje" });
-    return;
-  }
+  await db.update(companyConfigTable).set({
+    lat: lat ?? null,
+    lng: lng ?? null,
+    radiusMeters: radiusMeters ?? 200,
+    updatedAt: new Date(),
+  }).where(eq(companyConfigTable.id, cfg.id));
+
+  logger.info({ userId, lat, lng }, "Company location updated");
+  res.json({ ok: true });
+});
+
+// ─── GET /api/ponto/qr — current rotating QR token (any authenticated user) ───
+router.get("/ponto/qr", requireAuth, async (req, res): Promise<void> => {
+  const cfg = await getConfig();
+  if (!cfg) { res.status(500).json({ error: "Configuração não encontrada" }); return; }
 
   const now = Date.now();
-  const token = generateToken(session.totpSecret, now);
+  const token = generateToken(cfg.totpSecret, now);
   const windowMs = WINDOW_SECS * 1000;
   const expiresInMs = windowMs - (now % windowMs);
 
@@ -107,87 +93,12 @@ router.get("/ponto/qr", requireAuth, async (req, res): Promise<void> => {
     token,
     qrData: `GALPAO27:${token}`,
     expiresInMs,
-    sessionId: session.id,
-    openedAt: session.openedAt.toISOString(),
+    hasLocation: !!(cfg.lat && cfg.lng),
+    radiusMeters: cfg.radiusMeters,
   });
 });
 
-// ─── POST /api/ponto/open — responsável abre a empresa ───────────────────────
-router.post("/ponto/open", requireAuth, async (req, res): Promise<void> => {
-  const userId = req.session!.userId!;
-  const [me] = await db.select().from(usersTable).where(eq(usersTable.id, userId));
-  if (me?.role !== "master") {
-    res.status(403).json({ error: "Apenas administradores podem abrir a empresa" });
-    return;
-  }
-
-  const today = todayStr();
-  const existing = await db
-    .select()
-    .from(companySessionsTable)
-    .where(and(eq(companySessionsTable.date, today), sql`closed_at IS NULL`))
-    .limit(1);
-
-  if (existing.length > 0) {
-    res.status(409).json({ error: "Empresa já está aberta hoje" });
-    return;
-  }
-
-  const { lat, lng, radiusMeters } = req.body;
-  const secret = randomBytes(32).toString("hex");
-
-  const [session] = await db.insert(companySessionsTable).values({
-    date: today,
-    openedBy: userId,
-    totpSecret: secret,
-    lat: lat ?? null,
-    lng: lng ?? null,
-    radiusMeters: radiusMeters ?? 200,
-  }).returning();
-
-  // Approve any time records that were waiting for today's opening
-  await db.execute(sql.raw(`
-    UPDATE time_records
-    SET status = 'ok', session_id = ${session.id}
-    WHERE status = 'sem_abertura'
-      AND DATE(recorded_at AT TIME ZONE 'America/Sao_Paulo') = '${today}'
-  `));
-
-  logger.info({ sessionId: session.id, userId }, "Company opened for the day");
-  res.status(201).json({ sessionId: session.id, openedAt: session.openedAt.toISOString() });
-});
-
-// ─── POST /api/ponto/close — responsável fecha a empresa ─────────────────────
-router.post("/ponto/close", requireAuth, async (req, res): Promise<void> => {
-  const userId = req.session!.userId!;
-  const [me] = await db.select().from(usersTable).where(eq(usersTable.id, userId));
-  if (me?.role !== "master") {
-    res.status(403).json({ error: "Apenas administradores podem fechar a empresa" });
-    return;
-  }
-
-  const today = todayStr();
-  const [session] = await db
-    .select()
-    .from(companySessionsTable)
-    .where(and(eq(companySessionsTable.date, today), sql`closed_at IS NULL`))
-    .orderBy(desc(companySessionsTable.openedAt))
-    .limit(1);
-
-  if (!session) {
-    res.status(404).json({ error: "Nenhuma sessão aberta encontrada" });
-    return;
-  }
-
-  await db
-    .update(companySessionsTable)
-    .set({ closedAt: new Date() })
-    .where(eq(companySessionsTable.id, session.id));
-
-  res.json({ ok: true });
-});
-
-// ─── POST /api/ponto/clock — funcionário bate o ponto ────────────────────────
+// ─── POST /api/ponto/clock — employee clocks in/out ──────────────────────────
 router.post("/ponto/clock", requireAuth, async (req, res): Promise<void> => {
   const userId = req.session!.userId!;
   const { token, type, lat, lng } = req.body;
@@ -197,51 +108,23 @@ router.post("/ponto/clock", requireAuth, async (req, res): Promise<void> => {
     return;
   }
 
-  const today = todayStr();
-
-  // Find open session for today
-  const [session] = await db
-    .select()
-    .from(companySessionsTable)
-    .where(and(eq(companySessionsTable.date, today), sql`closed_at IS NULL`))
-    .orderBy(desc(companySessionsTable.openedAt))
-    .limit(1);
-
-  // If no session open — save record as sem_abertura
-  if (!session) {
-    const [record] = await db.insert(timeRecordsTable).values({
-      userId,
-      sessionId: null,
-      type,
-      lat: lat ?? null,
-      lng: lng ?? null,
-      status: "sem_abertura",
-      notes: "Empresa não estava aberta no momento",
-    }).returning();
-    res.json({
-      ok: true,
-      status: "sem_abertura",
-      message: "Ponto registrado — aguardando abertura do responsável (não contará como atraso)",
-      recordId: record.id,
-      recordedAt: record.recordedAt.toISOString(),
-    });
-    return;
-  }
+  const cfg = await getConfig();
+  if (!cfg) { res.status(500).json({ error: "Configuração não encontrada" }); return; }
 
   // Validate TOTP token
-  if (!validateToken(session.totpSecret, token)) {
-    res.status(400).json({ error: "QR code inválido ou expirado. Peça para mostrar o QR novamente." });
+  if (!validateToken(cfg.totpSecret, token)) {
+    res.status(400).json({ error: "QR code inválido ou expirado. Solicite um novo código." });
     return;
   }
 
-  // Check location if session has coordinates
+  // Location check (only if company has configured coordinates)
   let status: "ok" | "fora_do_local" | "sem_localizacao" = "ok";
-  if (session.lat && session.lng) {
+  if (cfg.lat && cfg.lng) {
     if (!lat || !lng) {
       status = "sem_localizacao";
     } else {
-      const dist = distanceMeters(lat, lng, session.lat, session.lng);
-      if (dist > session.radiusMeters) {
+      const dist = distanceMeters(lat, lng, cfg.lat, cfg.lng);
+      if (dist > cfg.radiusMeters) {
         status = "fora_do_local";
       }
     }
@@ -252,13 +135,7 @@ router.post("/ponto/clock", requireAuth, async (req, res): Promise<void> => {
   const recent = await db
     .select()
     .from(timeRecordsTable)
-    .where(
-      and(
-        eq(timeRecordsTable.userId, userId),
-        eq(timeRecordsTable.type, type),
-        gte(timeRecordsTable.recordedAt, fiveMinAgo)
-      )
-    )
+    .where(and(eq(timeRecordsTable.userId, userId), eq(timeRecordsTable.type, type), gte(timeRecordsTable.recordedAt, fiveMinAgo)))
     .limit(1);
 
   if (recent.length > 0) {
@@ -268,7 +145,7 @@ router.post("/ponto/clock", requireAuth, async (req, res): Promise<void> => {
 
   const [record] = await db.insert(timeRecordsTable).values({
     userId,
-    sessionId: session.id,
+    sessionId: null,
     type,
     lat: lat ?? null,
     lng: lng ?? null,
@@ -288,11 +165,13 @@ router.post("/ponto/clock", requireAuth, async (req, res): Promise<void> => {
     message: messages[type] ?? "Ponto registrado!",
     recordId: record.id,
     recordedAt: record.recordedAt.toISOString(),
-    locationWarning: status === "fora_do_local" ? "Você está fora do raio da empresa" : null,
+    locationWarning: status === "fora_do_local"
+      ? `Você está fora do raio da empresa (${cfg.radiusMeters}m)`
+      : null,
   });
 });
 
-// ─── GET /api/ponto/my-records — meus registros ───────────────────────────────
+// ─── GET /api/ponto/my-records — my records ───────────────────────────────────
 router.get("/ponto/my-records", requireAuth, async (req, res): Promise<void> => {
   const userId = req.session!.userId!;
   const days = parseInt(req.query.days as string) || 7;
@@ -313,16 +192,13 @@ router.get("/ponto/my-records", requireAuth, async (req, res): Promise<void> => 
   })));
 });
 
-// ─── GET /api/ponto/admin — visão admin ──────────────────────────────────────
+// ─── GET /api/ponto/admin — admin view ───────────────────────────────────────
 router.get("/ponto/admin", requireAuth, async (req, res): Promise<void> => {
   const userId = req.session!.userId!;
   const [me] = await db.select().from(usersTable).where(eq(usersTable.id, userId));
-  if (me?.role !== "master") {
-    res.status(403).json({ error: "Sem permissão" });
-    return;
-  }
+  if (me?.role !== "master") { res.status(403).json({ error: "Sem permissão" }); return; }
 
-  const today = req.query.date as string || todayStr();
+  const today = req.query.date as string || new Date().toISOString().slice(0, 10);
 
   const rows = await db.execute(sql.raw(`
     SELECT

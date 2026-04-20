@@ -1,10 +1,19 @@
-import { pgTable, serial, integer, text, timestamp, date, doublePrecision, boolean } from "drizzle-orm/pg-core";
+import { pgTable, serial, integer, text, timestamp, date, doublePrecision } from "drizzle-orm/pg-core";
 import { usersTable } from "./users";
+
+export const companyConfigTable = pgTable("company_config", {
+  id: serial("id").primaryKey(),
+  totpSecret: text("totp_secret").notNull(),
+  lat: doublePrecision("lat"),
+  lng: doublePrecision("lng"),
+  radiusMeters: integer("radius_meters").notNull().default(200),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 export const companySessionsTable = pgTable("company_sessions", {
   id: serial("id").primaryKey(),
   date: date("date").notNull(),
-  openedBy: integer("opened_by").notNull().references(() => usersTable.id),
+  openedBy: integer("opened_by").references(() => usersTable.id),
   openedAt: timestamp("opened_at", { withTimezone: true }).notNull().defaultNow(),
   closedAt: timestamp("closed_at", { withTimezone: true }),
   totpSecret: text("totp_secret").notNull(),
