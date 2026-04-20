@@ -5,6 +5,7 @@ export const kitsTable = pgTable("kits", {
   id: serial("id").primaryKey(),
   name: text("name").notNull(),
   kitSku: text("kit_sku").notNull().unique(),
+  photoUrl: text("photo_url"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

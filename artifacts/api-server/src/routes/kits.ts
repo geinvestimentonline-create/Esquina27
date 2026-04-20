@@ -54,6 +54,8 @@ router.post("/kits", requireAuth, async (req, res): Promise<void> => {
     return;
   }
 
+  const { photoUrl } = req.body as { photoUrl?: string };
+
   const skuUpper = kitSku.toUpperCase().trim();
 
   const existing = await db.select().from(kitsTable).where(eq(kitsTable.kitSku, skuUpper));
@@ -62,13 +64,22 @@ router.post("/kits", requireAuth, async (req, res): Promise<void> => {
     return;
   }
 
-  const [kit] = await db.insert(kitsTable).values({ name: name.trim(), kitSku: skuUpper }).returning();
+  const [kit] = await db.insert(kitsTable).values({ name: name.trim(), kitSku: skuUpper, photoUrl: photoUrl || null }).returning();
 
   await db.insert(kitItemsTable).values(
     items.map(i => ({ kitId: kit.id, variationId: Number(i.variationId), quantity: Number(i.quantity) || 1 }))
   );
 
   res.status(201).json(kit);
+});
+
+// Update kit photo
+router.patch("/kits/:id/photo", requireAuth, async (req, res): Promise<void> => {
+  const id = parseInt(req.params.id as string, 10);
+  if (isNaN(id)) { res.status(400).json({ error: "ID inválido" }); return; }
+  const { photoUrl } = req.body as { photoUrl?: string | null };
+  await db.update(kitsTable).set({ photoUrl: photoUrl ?? null }).where(eq(kitsTable.id, id));
+  res.json({ ok: true });
 });
 
 // Delete a kit

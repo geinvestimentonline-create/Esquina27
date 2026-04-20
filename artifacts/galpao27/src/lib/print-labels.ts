@@ -1,6 +1,6 @@
 import QRCode from "qrcode";
 
-export type PrintLabelSize = "60x40" | "50x25";
+export type PrintLabelSize = "60x40" | "50x25" | "40x25";
 
 const PAGE_SIZE: Record<PrintLabelSize, { w: string; h: string; qrMm: number; fontSize: { sku: string; name: string; tag: string; ext: string }; imgMm: number; gap: string; pad: string }> = {
   "60x40": {
@@ -12,6 +12,11 @@ const PAGE_SIZE: Record<PrintLabelSize, { w: string; h: string; qrMm: number; fo
     w: "50mm", h: "25mm", qrMm: 17, imgMm: 17,
     fontSize: { sku: "7.5pt", name: "5pt", tag: "5pt", ext: "4.5pt" },
     gap: "2mm", pad: "2mm",
+  },
+  "40x25": {
+    w: "40mm", h: "25mm", qrMm: 16, imgMm: 16,
+    fontSize: { sku: "7pt", name: "4.5pt", tag: "4.5pt", ext: "4pt" },
+    gap: "1.5mm", pad: "1.5mm",
   },
 };
 
