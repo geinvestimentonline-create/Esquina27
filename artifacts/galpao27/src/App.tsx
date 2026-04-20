@@ -29,6 +29,7 @@ import LabelsBatchPage from "@/pages/labels-batch";
 import MobilePage from "@/pages/mobile";
 import TasksPage from "@/pages/tasks";
 import PickingPage from "@/pages/picking";
+import KitsPage from "@/pages/kits";
 import ProspeccaoPage from "@/pages/prospeccao";
 
 const queryClient = new QueryClient({
@@ -145,6 +146,9 @@ function AppRoutes() {
         </Route>
         <Route path="/picking">
           <Guard masterOnly><PickingPage /></Guard>
+        </Route>
+        <Route path="/kits">
+          <Guard masterOnly><KitsPage /></Guard>
         </Route>
         <Route path="/master-products">
           <Guard masterOnly><MasterProductsPage /></Guard>
