@@ -79,13 +79,14 @@ export async function printKitLabels(
     .label .info { flex: 1; overflow: hidden; display: flex; flex-direction: column; gap: 1mm; }
     .badge {
       font-size: ${cfg.fontSize.tag}; font-weight: bold;
-      background: #ff6b00; color: white;
+      background: #000; color: #fff;
       padding: 0.3mm 1.5mm; border-radius: 1mm;
       display: inline-block; width: fit-content;
+      letter-spacing: 0.5px;
     }
     .name { font-size: ${cfg.fontSize.name}; font-weight: bold; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .sku { font-family: monospace; font-size: ${cfg.fontSize.sku}; font-weight: bold; color: #000; }
-    .desc { font-size: ${cfg.fontSize.ext}; color: #555; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sku { font-family: Arial, sans-serif; font-size: ${cfg.fontSize.sku}; font-weight: 900; color: #000; letter-spacing: -0.2px; line-height: 1.1; }
+    .desc { font-size: ${cfg.fontSize.ext}; color: #333; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   </style>
 </head>
 <body>
