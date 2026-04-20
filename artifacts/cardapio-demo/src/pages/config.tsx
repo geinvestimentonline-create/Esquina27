@@ -1,7 +1,7 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRoute } from "wouter";
 import { getTemplate, templates, type MenuCategory, type MenuItem } from "@/data/templates";
-import { Settings, Save, RotateCcw, Lock, Eye, EyeOff, ChevronLeft, ChevronDown, ChevronUp, Plus, Trash2, ImageIcon } from "lucide-react";
+import { Settings, Save, RotateCcw, Lock, Eye, EyeOff, ChevronLeft, ChevronDown, ChevronUp, Plus, Trash2, ImageIcon, Upload, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const SENHA_CONFIG = "demo2024";
@@ -28,6 +28,7 @@ interface ItemEditorProps {
 
 function ItemEditor({ item, onChange, onRemove }: ItemEditorProps) {
   const [precoTexto, setPrecoTexto] = useState(precoParaTexto(item.preco));
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setPrecoTexto(precoParaTexto(item.preco));
@@ -37,6 +38,21 @@ function ItemEditor({ item, onChange, onRemove }: ItemEditorProps) {
     const valor = textoParaPreco(precoTexto);
     setPrecoTexto(precoParaTexto(valor));
     onChange({ ...item, preco: valor });
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      onChange({ ...item, imagem: reader.result as string });
+    };
+    reader.readAsDataURL(file);
+    e.target.value = "";
+  };
+
+  const handleClearImage = () => {
+    onChange({ ...item, imagem: "" });
   };
 
   return (
@@ -67,19 +83,45 @@ function ItemEditor({ item, onChange, onRemove }: ItemEditorProps) {
             <ImageIcon size={13} className="text-gray-300 flex-shrink-0" />
             <input
               type="text"
-              value={item.imagem}
+              value={item.imagem.startsWith("data:") ? "" : item.imagem}
               onChange={e => onChange({ ...item, imagem: e.target.value })}
               placeholder="URL da foto (https://...)"
               className="flex-1 border border-gray-200 rounded-lg px-3 py-2 text-xs focus:border-orange-400 outline-none bg-white transition-colors"
             />
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={handleFileChange}
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="flex items-center gap-1 px-2 py-2 rounded-lg border border-orange-200 bg-orange-50 hover:bg-orange-100 text-orange-500 text-xs font-medium transition-colors flex-shrink-0"
+              title="Fazer upload de foto"
+            >
+              <Upload size={12} />
+              Upload foto
+            </button>
           </div>
           {item.imagem && (
-            <img
-              src={item.imagem}
-              alt={item.nome}
-              className="w-full h-24 object-cover rounded-lg"
-              onError={e => { (e.target as HTMLImageElement).style.display = "none"; }}
-            />
+            <div className="relative">
+              <img
+                src={item.imagem}
+                alt={item.nome}
+                className="w-full h-24 object-cover rounded-lg"
+                onError={e => { (e.target as HTMLImageElement).style.display = "none"; }}
+              />
+              <button
+                type="button"
+                onClick={handleClearImage}
+                className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/50 hover:bg-black/70 flex items-center justify-center text-white transition-colors"
+                title="Remover foto"
+              >
+                <X size={10} />
+              </button>
+            </div>
           )}
         </div>
         <button
