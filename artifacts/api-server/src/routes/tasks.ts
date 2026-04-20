@@ -4,6 +4,7 @@ import { eq, or, isNull, desc, and } from "drizzle-orm";
 import { requireAuth } from "../middlewares/auth";
 import { broadcast } from "../lib/sse";
 import { sendPushToUsers } from "../lib/push";
+import { logger } from "../lib/logger";
 
 const router = Router();
 
@@ -81,7 +82,9 @@ router.post("/tasks", requireAuth, async (req, res): Promise<void> => {
       url: "/tasks",
       urgent: task.priority === "urgent",
     }
-  ).catch(() => {}); // fire and forget
+  ).catch(err => {
+    logger.error({ err }, "Failed to send push notifications for new task");
+  });
 
   res.status(201).json({
     id: task.id,

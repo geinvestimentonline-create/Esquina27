@@ -224,6 +224,29 @@ export default function TasksPage() {
         </div>
       )}
 
+      {/* Test push button for masters — only shown when subscribed */}
+      {pushStatus === "subscribed" && isMaster && (
+        <button
+          type="button"
+          onClick={async () => {
+            const res = await fetch("/api/push/test", { method: "POST", credentials: "include" });
+            const data = await res.json();
+            if (data.ok) {
+              toast({ title: `Notificação de teste enviada (${data.subscriptionsFound} dispositivo(s))` });
+            } else {
+              toast({ title: "Erro ao enviar teste", description: data.error, variant: "destructive" });
+            }
+          }}
+          className="w-full flex items-center gap-3 bg-emerald-500/10 border border-emerald-500/20 rounded-xl px-4 py-2.5 text-left hover:bg-emerald-500/15 transition-colors"
+        >
+          <BellRing size={16} className="text-emerald-400 flex-shrink-0" />
+          <div>
+            <p className="text-sm font-medium text-foreground">Enviar notificação de teste</p>
+            <p className="text-xs text-muted-foreground">Notificações ativas — toque para testar em todos os dispositivos</p>
+          </div>
+        </button>
+      )}
+
       {pushStatus === "subscribed" && !audioUnlocked && (
         <button
           type="button"

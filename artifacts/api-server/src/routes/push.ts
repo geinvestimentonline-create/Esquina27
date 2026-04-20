@@ -1,8 +1,9 @@
 import { Router } from "express";
-import { db } from "@workspace/db";
+import { db, usersTable } from "@workspace/db";
+import { eq } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 import { requireAuth } from "../middlewares/auth";
-import { vapidPublicKey } from "../lib/push";
+import { vapidPublicKey, sendPushToUsers } from "../lib/push";
 
 const router = Router();
 
@@ -30,7 +31,7 @@ router.post("/push/subscribe", requireAuth, async (req, res): Promise<void> => {
   res.json({ ok: true });
 });
 
-// Remove a subscription (e.g. when user disables notifications)
+// Remove a subscription
 router.delete("/push/subscribe", requireAuth, async (req, res): Promise<void> => {
   const userId = req.session!.userId!;
   const { endpoint } = req.body;
@@ -42,6 +43,29 @@ router.delete("/push/subscribe", requireAuth, async (req, res): Promise<void> =>
     DELETE FROM push_subscriptions WHERE user_id = ${userId} AND endpoint = '${endpoint.replace(/'/g, "''")}'
   `));
   res.json({ ok: true });
+});
+
+// Send a test push notification — master only
+router.post("/push/test", requireAuth, async (req, res): Promise<void> => {
+  const userId = req.session!.userId!;
+  const [me] = await db.select().from(usersTable).where(eq(usersTable.id, userId));
+  if (me?.role !== "master") {
+    res.status(403).json({ error: "Apenas administradores podem enviar push de teste" });
+    return;
+  }
+
+  const rows = await db.execute(sql.raw(`SELECT count(*) FROM push_subscriptions`));
+  const count = parseInt((rows.rows[0] as { count: string }).count ?? "0");
+
+  await sendPushToUsers(null, {
+    title: "🔔 Galpão 27 — Teste",
+    body: "Notificações funcionando! Você receberá alertas de tarefas aqui.",
+    tag: "galpao27-test",
+    url: "/tasks",
+    urgent: false,
+  });
+
+  res.json({ ok: true, subscriptionsFound: count });
 });
 
 export default router;
