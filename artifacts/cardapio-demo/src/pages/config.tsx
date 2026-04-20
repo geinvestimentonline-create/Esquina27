@@ -97,10 +97,12 @@ function ItemEditor({ item, onChange, onRemove }: ItemEditorProps) {
 interface CategoryEditorProps {
   categoria: MenuCategory;
   onChange: (updated: MenuCategory) => void;
+  onRemove: () => void;
 }
 
-function CategoryEditor({ categoria, onChange }: CategoryEditorProps) {
+function CategoryEditor({ categoria, onChange, onRemove }: CategoryEditorProps) {
   const [aberta, setAberta] = useState(false);
+  const [editandoNome, setEditandoNome] = useState(false);
 
   const handleItemChange = (index: number, updated: MenuItem) => {
     const novosItens = categoria.itens.map((it, i) => i === index ? updated : it);
@@ -126,36 +128,79 @@ function CategoryEditor({ categoria, onChange }: CategoryEditorProps) {
 
   return (
     <div className="border border-gray-200 rounded-xl overflow-hidden">
-      <button
-        onClick={() => setAberta(!aberta)}
-        className="w-full flex items-center gap-2 px-3 py-3 bg-white hover:bg-gray-50 transition-colors text-left"
-      >
-        <span className="text-base">{categoria.emoji}</span>
-        <span className="flex-1 font-medium text-gray-700 text-sm">{categoria.nome}</span>
-        <span className="text-xs text-gray-400 mr-1">{categoria.itens.length} {categoria.itens.length === 1 ? "item" : "itens"}</span>
-        {aberta ? <ChevronUp size={14} className="text-gray-400" /> : <ChevronDown size={14} className="text-gray-400" />}
-      </button>
+      <div className="flex items-center bg-white">
+        <button
+          onClick={() => setAberta(!aberta)}
+          className="flex-1 flex items-center gap-2 px-3 py-3 hover:bg-gray-50 transition-colors text-left min-w-0"
+        >
+          <span className="text-base">{categoria.emoji || "📋"}</span>
+          <span className="flex-1 font-medium text-gray-700 text-sm truncate">{categoria.nome || "Nova categoria"}</span>
+          <span className="text-xs text-gray-400 mr-1 flex-shrink-0">{categoria.itens.length} {categoria.itens.length === 1 ? "item" : "itens"}</span>
+          {aberta ? <ChevronUp size={14} className="text-gray-400 flex-shrink-0" /> : <ChevronDown size={14} className="text-gray-400 flex-shrink-0" />}
+        </button>
+        <button
+          onClick={e => { e.stopPropagation(); setEditandoNome(!editandoNome); setAberta(true); }}
+          className="w-8 h-8 mr-1 rounded-lg hover:bg-gray-100 flex items-center justify-center text-gray-400 hover:text-gray-600 transition-colors flex-shrink-0"
+          title="Renomear categoria"
+        >
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
+            <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
+          </svg>
+        </button>
+        <button
+          onClick={e => { e.stopPropagation(); onRemove(); }}
+          className="w-8 h-8 mr-2 rounded-lg bg-red-50 hover:bg-red-100 flex items-center justify-center text-red-400 hover:text-red-600 transition-colors flex-shrink-0"
+          title="Remover categoria"
+        >
+          <Trash2 size={13} />
+        </button>
+      </div>
 
       {aberta && (
-        <div className="border-t border-gray-100 p-3 space-y-2 bg-white">
-          {categoria.itens.length === 0 && (
-            <p className="text-xs text-gray-400 text-center py-2">Nenhum item nesta categoria</p>
+        <div className="border-t border-gray-100 bg-white">
+          {editandoNome && (
+            <div className="p-3 pb-0 space-y-2">
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={categoria.emoji}
+                  onChange={e => onChange({ ...categoria, emoji: e.target.value })}
+                  placeholder="Emoji"
+                  className="w-16 border border-gray-200 rounded-lg px-2 py-2 text-sm text-center focus:border-orange-400 outline-none bg-white transition-colors"
+                  maxLength={4}
+                />
+                <input
+                  type="text"
+                  value={categoria.nome}
+                  onChange={e => onChange({ ...categoria, nome: e.target.value })}
+                  placeholder="Nome da categoria"
+                  className="flex-1 border border-gray-200 rounded-lg px-3 py-2 text-sm focus:border-orange-400 outline-none bg-white transition-colors"
+                  autoFocus
+                />
+              </div>
+            </div>
           )}
-          {categoria.itens.map((item, index) => (
-            <ItemEditor
-              key={item.id}
-              item={item}
-              onChange={updated => handleItemChange(index, updated)}
-              onRemove={() => handleRemoveItem(index)}
-            />
-          ))}
-          <button
-            onClick={handleAddItem}
-            className="w-full flex items-center justify-center gap-1.5 py-2 rounded-lg border border-dashed border-gray-300 hover:border-orange-400 text-gray-400 hover:text-orange-500 text-xs font-medium transition-colors"
-          >
-            <Plus size={13} />
-            Adicionar item
-          </button>
+          <div className="p-3 space-y-2">
+            {categoria.itens.length === 0 && (
+              <p className="text-xs text-gray-400 text-center py-2">Nenhum item nesta categoria</p>
+            )}
+            {categoria.itens.map((item, index) => (
+              <ItemEditor
+                key={item.id}
+                item={item}
+                onChange={updated => handleItemChange(index, updated)}
+                onRemove={() => handleRemoveItem(index)}
+              />
+            ))}
+            <button
+              onClick={handleAddItem}
+              className="w-full flex items-center justify-center gap-1.5 py-2 rounded-lg border border-dashed border-gray-300 hover:border-orange-400 text-gray-400 hover:text-orange-500 text-xs font-medium transition-colors"
+            >
+              <Plus size={13} />
+              Adicionar item
+            </button>
+          </div>
         </div>
       )}
     </div>
@@ -230,6 +275,20 @@ export default function ConfigPage() {
 
   const handleCategoriaChange = (index: number, updated: MenuCategory) => {
     setCategorias(prev => prev.map((c, i) => i === index ? updated : c));
+  };
+
+  const handleRemoveCategoria = (index: number) => {
+    setCategorias(prev => prev.filter((_, i) => i !== index));
+  };
+
+  const handleAddCategoria = () => {
+    const nova: MenuCategory = {
+      id: gerarId(),
+      nome: "",
+      emoji: "📋",
+      itens: [],
+    };
+    setCategorias(prev => [...prev, nova]);
   };
 
   const backHref = slug ? `${import.meta.env.BASE_URL}${slug}` : import.meta.env.BASE_URL;
@@ -410,16 +469,24 @@ export default function ConfigPage() {
           </div>
 
           <div>
-            <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide block mb-2">Itens do cardápio</label>
-            <p className="text-xs text-gray-400 mb-3">Edite os itens de cada categoria. Alterações são salvas junto com o cardápio.</p>
+            <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide block mb-2">Categorias do cardápio</label>
+            <p className="text-xs text-gray-400 mb-3">Renomeie, adicione ou remova categorias e edite os itens de cada uma.</p>
             <div className="space-y-2">
               {categorias.map((cat, index) => (
                 <CategoryEditor
                   key={cat.id}
                   categoria={cat}
                   onChange={updated => handleCategoriaChange(index, updated)}
+                  onRemove={() => handleRemoveCategoria(index)}
                 />
               ))}
+              <button
+                onClick={handleAddCategoria}
+                className="w-full flex items-center justify-center gap-1.5 py-2.5 rounded-xl border border-dashed border-gray-300 hover:border-orange-400 text-gray-400 hover:text-orange-500 text-xs font-medium transition-colors"
+              >
+                <Plus size={13} />
+                Nova categoria
+              </button>
             </div>
           </div>
 
