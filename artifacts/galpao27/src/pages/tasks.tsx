@@ -1,7 +1,7 @@
 import { useState, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/AuthContext";
-import { CheckCircle2, Circle, Trash2, SendHorizonal, Users, User, Clock, AlertCircle, ChevronDown, Bell, BellOff } from "lucide-react";
+import { CheckCircle2, Circle, Trash2, SendHorizonal, Users, User, Clock, AlertCircle, ChevronDown, Bell, BellOff, Volume2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -9,7 +9,7 @@ import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { cn } from "@/lib/utils";
-import { useTaskAlert, useTaskNotificationControls } from "@/hooks/useTaskAlert";
+import { useTaskAlert, useTaskNotificationControls, unlockAudio, isAudioUnlocked } from "@/hooks/useTaskAlert";
 
 interface TaskItem {
   id: number;
@@ -60,6 +60,15 @@ export default function TasksPage() {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const { muted, toggle: toggleMute } = useTaskNotificationControls();
+  const [audioUnlocked, setAudioUnlocked] = useState(isAudioUnlocked);
+
+  async function handleUnlockAudio() {
+    const ok = await unlockAudio();
+    if (ok) {
+      setAudioUnlocked(true);
+      toast({ title: "Som de alertas ativado!" });
+    }
+  }
 
   const { data: tasks = [], isLoading } = useQuery<TaskItem[]>({
     queryKey: ["team-tasks"],
@@ -169,6 +178,21 @@ export default function TasksPage() {
           {muted ? "Silenciado" : "Alertas ativos"}
         </button>
       </div>
+
+      {/* Audio unlock banner — shown until user taps */}
+      {!audioUnlocked && !muted && (
+        <button
+          type="button"
+          onClick={handleUnlockAudio}
+          className="w-full flex items-center gap-3 bg-primary/10 border border-primary/30 rounded-xl px-4 py-3 text-left hover:bg-primary/15 transition-colors"
+        >
+          <Volume2 size={20} className="text-primary flex-shrink-0" />
+          <div>
+            <p className="text-sm font-semibold text-foreground">Toque aqui para ativar alertas sonoros</p>
+            <p className="text-xs text-muted-foreground">Necessário uma vez por sessão no celular</p>
+          </div>
+        </button>
+      )}
 
       {/* Compose — master only */}
       {isMaster && (
