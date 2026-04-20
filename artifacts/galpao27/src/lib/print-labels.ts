@@ -46,11 +46,11 @@ export async function printLabels(
     <div class="label">
       <img src="${qrDataUrls[i]}" alt="QR" />
       <div class="info">
-        <div class="sku">${v.sku}</div>
         ${size === "60x40" ? `<div class="name">${v.productName}</div><div class="color">${v.productColor}</div>` : ""}
         <div class="tags">
           <span class="tag">TAM: ${v.size}</span>
         </div>
+        <div class="sku">${v.sku}</div>
         ${v.externalSku ? `<div class="ext">Ext: ${v.externalSku}</div>` : ""}
       </div>
     </div>`
@@ -98,13 +98,6 @@ export async function printLabels(
       flex-direction: column;
       gap: 1mm;
     }
-    .label .sku {
-      font-family: monospace;
-      font-size: ${cfg.fontSize.sku};
-      font-weight: bold;
-      word-break: break-all;
-      line-height: 1.2;
-    }
     .label .name {
       font-size: ${cfg.fontSize.name};
       font-weight: bold;
@@ -126,6 +119,13 @@ export async function printLabels(
       background: #eee;
       padding: 0.3mm 1.2mm;
       border-radius: 1mm;
+    }
+    .label .sku {
+      font-family: monospace;
+      font-size: ${cfg.fontSize.ext};
+      color: #444;
+      word-break: break-all;
+      line-height: 1.2;
     }
     .label .ext {
       font-size: ${cfg.fontSize.ext};
