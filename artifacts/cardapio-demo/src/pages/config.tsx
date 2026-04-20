@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useRoute } from "wouter";
 import { getTemplate, templates, type MenuCategory, type MenuItem } from "@/data/templates";
-import { Settings, Save, RotateCcw, Lock, Eye, EyeOff, ChevronLeft, ChevronDown, ChevronUp, Plus, Trash2, ImageIcon, Upload, X } from "lucide-react";
+import { Settings, Save, RotateCcw, Lock, Eye, EyeOff, ChevronLeft, ChevronDown, ChevronUp, Plus, Trash2, ImageIcon, Upload, X, GripVertical } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const SENHA_CONFIG = "demo2024";
@@ -140,9 +140,12 @@ interface CategoryEditorProps {
   categoria: MenuCategory;
   onChange: (updated: MenuCategory) => void;
   onRemove: () => void;
+  dragHandleProps?: React.HTMLAttributes<HTMLDivElement>;
+  isDragging?: boolean;
+  isDragOver?: boolean;
 }
 
-function CategoryEditor({ categoria, onChange, onRemove }: CategoryEditorProps) {
+function CategoryEditor({ categoria, onChange, onRemove, dragHandleProps, isDragging, isDragOver }: CategoryEditorProps) {
   const [aberta, setAberta] = useState(false);
   const [editandoNome, setEditandoNome] = useState(false);
 
@@ -169,11 +172,24 @@ function CategoryEditor({ categoria, onChange, onRemove }: CategoryEditorProps) 
   };
 
   return (
-    <div className="border border-gray-200 rounded-xl overflow-hidden">
+    <div
+      className={cn(
+        "border rounded-xl overflow-hidden transition-all duration-150",
+        isDragging ? "opacity-40 scale-[0.98] border-orange-300" : "border-gray-200",
+        isDragOver ? "border-orange-400 ring-2 ring-orange-200" : ""
+      )}
+    >
       <div className="flex items-center bg-white">
+        <div
+          {...dragHandleProps}
+          className="flex-shrink-0 px-2 py-3 cursor-grab active:cursor-grabbing text-gray-300 hover:text-gray-500 transition-colors touch-none"
+          title="Arrastar para reordenar"
+        >
+          <GripVertical size={16} />
+        </div>
         <button
           onClick={() => setAberta(!aberta)}
-          className="flex-1 flex items-center gap-2 px-3 py-3 hover:bg-gray-50 transition-colors text-left min-w-0"
+          className="flex-1 flex items-center gap-2 px-1 py-3 hover:bg-gray-50 transition-colors text-left min-w-0"
         >
           <span className="text-base">{categoria.emoji || "📋"}</span>
           <span className="flex-1 font-medium text-gray-700 text-sm truncate">{categoria.nome || "Nova categoria"}</span>
@@ -267,6 +283,9 @@ export default function ConfigPage() {
   const [logo, setLogo] = useState(template.logo);
   const [categorias, setCategorias] = useState<MenuCategory[]>(template.categorias);
   const [salvo, setSalvo] = useState(false);
+  const dragIndexRef = useRef<number | null>(null);
+  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
+  const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
 
   useEffect(() => {
     const key = `cardapio-config-${template.slug}`;
@@ -331,6 +350,30 @@ export default function ConfigPage() {
       itens: [],
     };
     setCategorias(prev => [...prev, nova]);
+  };
+
+  const handleDragStart = (index: number) => {
+    dragIndexRef.current = index;
+    setDraggingIndex(index);
+  };
+
+  const handleDragEnter = (index: number) => {
+    if (dragIndexRef.current === null || dragIndexRef.current === index) return;
+    setDragOverIndex(index);
+  };
+
+  const handleDragEnd = () => {
+    if (dragIndexRef.current !== null && dragOverIndex !== null && dragIndexRef.current !== dragOverIndex) {
+      setCategorias(prev => {
+        const next = [...prev];
+        const [removed] = next.splice(dragIndexRef.current!, 1);
+        next.splice(dragOverIndex, 0, removed);
+        return next;
+      });
+    }
+    dragIndexRef.current = null;
+    setDraggingIndex(null);
+    setDragOverIndex(null);
   };
 
   const backHref = slug ? `${import.meta.env.BASE_URL}${slug}` : import.meta.env.BASE_URL;
@@ -512,15 +555,26 @@ export default function ConfigPage() {
 
           <div>
             <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide block mb-2">Categorias do cardápio</label>
-            <p className="text-xs text-gray-400 mb-3">Renomeie, adicione ou remova categorias e edite os itens de cada uma.</p>
+            <p className="text-xs text-gray-400 mb-3">Arraste pelo ícone <span className="inline-block align-middle"><GripVertical size={12} className="inline text-gray-400" /></span> para reordenar, renomeie, adicione ou remova categorias.</p>
             <div className="space-y-2">
               {categorias.map((cat, index) => (
-                <CategoryEditor
+                <div
                   key={cat.id}
-                  categoria={cat}
-                  onChange={updated => handleCategoriaChange(index, updated)}
-                  onRemove={() => handleRemoveCategoria(index)}
-                />
+                  draggable
+                  onDragStart={() => handleDragStart(index)}
+                  onDragEnter={() => handleDragEnter(index)}
+                  onDragOver={e => e.preventDefault()}
+                  onDragEnd={handleDragEnd}
+                >
+                  <CategoryEditor
+                    categoria={cat}
+                    onChange={updated => handleCategoriaChange(index, updated)}
+                    onRemove={() => handleRemoveCategoria(index)}
+                    isDragging={draggingIndex === index}
+                    isDragOver={dragOverIndex === index}
+                    dragHandleProps={{}}
+                  />
+                </div>
               ))}
               <button
                 onClick={handleAddCategoria}
