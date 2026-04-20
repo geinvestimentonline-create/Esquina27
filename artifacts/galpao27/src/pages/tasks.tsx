@@ -261,6 +261,8 @@ export default function TasksPage() {
         </button>
       )}
 
+      {pushStatus === "subscribed" && <AndroidGuide />}
+
       {/* Compose — master only */}
       {isMaster && (
         <div className="bg-card border border-card-border rounded-xl p-4 space-y-3">
@@ -361,6 +363,47 @@ export default function TasksPage() {
               onDelete={() => deleteMutation.mutate(task.id)}
             />
           ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AndroidGuide() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="border border-amber-500/20 bg-amber-500/5 rounded-xl overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setOpen(v => !v)}
+        className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-amber-500/10 transition-colors"
+      >
+        <AlertCircle size={16} className="text-amber-400 flex-shrink-0" />
+        <div className="flex-1">
+          <p className="text-sm font-medium text-foreground">Notificação não aparece? Veja como configurar</p>
+        </div>
+        <ChevronDown size={14} className={cn("text-muted-foreground transition-transform", open && "rotate-180")} />
+      </button>
+      {open && (
+        <div className="px-4 pb-4 space-y-3 text-xs text-muted-foreground border-t border-amber-500/20 pt-3">
+          <p className="font-semibold text-foreground text-sm">Android (Samsung, Motorola, Xiaomi…)</p>
+          <ol className="space-y-2 list-decimal list-inside">
+            <li><span className="font-medium text-foreground">Configurações do celular</span> → Aplicativos → Chrome</li>
+            <li><span className="font-medium text-foreground">Bateria</span> → selecione <span className="text-amber-300">"Sem restrições"</span></li>
+            <li>Volte em Aplicativos → Chrome → <span className="font-medium text-foreground">Notificações</span> → ative tudo</li>
+            <li>No Chrome, acesse <span className="font-mono text-foreground">chrome://settings/notifications</span> e confirme que o site está permitido</li>
+          </ol>
+          <p className="font-semibold text-foreground text-sm mt-2">Samsung específico</p>
+          <ol className="space-y-2 list-decimal list-inside">
+            <li><span className="font-medium text-foreground">Configurações</span> → Bateria → Proteção de bateria em segundo plano</li>
+            <li>Adicione o <span className="font-medium text-foreground">Chrome</span> na lista de exceções</li>
+          </ol>
+          <p className="font-semibold text-foreground text-sm mt-2">iPhone (iOS 16.4+)</p>
+          <ol className="space-y-2 list-decimal list-inside">
+            <li>Abra o site no Safari e toque em <span className="font-medium text-foreground">Compartilhar → Adicionar à Tela de Início</span></li>
+            <li>Abra o app pela tela inicial (não pelo Safari)</li>
+            <li>Toque em "Ativar notificações" e permita</li>
+          </ol>
         </div>
       )}
     </div>
