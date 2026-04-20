@@ -1,7 +1,7 @@
 import { useState, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/AuthContext";
-import { CheckCircle2, Circle, Trash2, SendHorizonal, Users, User, Clock, AlertCircle, ChevronDown } from "lucide-react";
+import { CheckCircle2, Circle, Trash2, SendHorizonal, Users, User, Clock, AlertCircle, ChevronDown, Bell, BellOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -9,6 +9,7 @@ import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { cn } from "@/lib/utils";
+import { useTaskAlert, useTaskNotificationControls } from "@/hooks/useTaskAlert";
 
 interface TaskItem {
   id: number;
@@ -58,10 +59,18 @@ export default function TasksPage() {
   const [toUserId, setToUserId] = useState<string>("all");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
+  const { muted, toggle: toggleMute } = useTaskNotificationControls();
+
   const { data: tasks = [], isLoading } = useQuery<TaskItem[]>({
     queryKey: ["team-tasks"],
     queryFn: fetchTasks,
     refetchInterval: 15000,
+  });
+
+  useTaskAlert({
+    tasks,
+    currentUserId: user?.id ?? 0,
+    enabled: !muted,
   });
 
   const { data: users = [] } = useQuery<UserOption[]>({
@@ -138,11 +147,27 @@ export default function TasksPage() {
 
   return (
     <div className="p-6 max-w-2xl mx-auto space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-foreground">Tarefas do Time</h1>
-        <p className="text-muted-foreground text-sm">
-          {isMaster ? "Delegue tarefas para a equipe" : "Suas tarefas do dia"}
-        </p>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-foreground">Tarefas do Time</h1>
+          <p className="text-muted-foreground text-sm">
+            {isMaster ? "Delegue tarefas para a equipe" : "Suas tarefas do dia"}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={toggleMute}
+          title={muted ? "Notificações silenciadas — clique para ativar" : "Notificações ativas — clique para silenciar"}
+          className={cn(
+            "flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border transition-colors mt-1",
+            muted
+              ? "border-border text-muted-foreground hover:text-foreground"
+              : "border-primary/40 text-primary hover:bg-primary/10"
+          )}
+        >
+          {muted ? <BellOff size={14} /> : <Bell size={14} />}
+          {muted ? "Silenciado" : "Alertas ativos"}
+        </button>
       </div>
 
       {/* Compose — master only */}
