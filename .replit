@@ -45,3 +45,10 @@ externalPort = 3001
 
 [nix]
 channel = "stable-25_05"
+
+[userenv]
+
+[userenv.shared]
+VAPID_PUBLIC_KEY = "BLyXDEDeijzEtulwFldJDleFjGefVvRKmZACONZ3iL0K8C1nb3wqr9fMpuSj9O3xOCEHN7m-jzYNaH3nbCI5M4E"
+VAPID_PRIVATE_KEY = "eGxFZXEjQWCe_VGezV0OYiRQOMFqDxFjLiB3iIL_5vE"
+VAPID_EMAIL = "mailto:admin@galpao27.com"

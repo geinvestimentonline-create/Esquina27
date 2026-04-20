@@ -3,6 +3,7 @@ import { db, teamTasksTable, usersTable } from "@workspace/db";
 import { eq, or, isNull, desc, and } from "drizzle-orm";
 import { requireAuth } from "../middlewares/auth";
 import { broadcast } from "../lib/sse";
+import { sendPushToUsers } from "../lib/push";
 
 const router = Router();
 
@@ -67,6 +68,21 @@ router.post("/tasks", requireAuth, async (req, res): Promise<void> => {
   const userMap = Object.fromEntries(allUsers.map(u => [u.id, u.name]));
 
   broadcast("tasks");
+
+  // Send Web Push to target user(s) — works even with phone locked
+  const pushTitle = task.priority === "urgent" ? "⚠️ Tarefa URGENTE" : "📋 Nova tarefa";
+  const senderName = userMap[task.fromUserId] ?? "Equipe";
+  sendPushToUsers(
+    task.toUserId ? [task.toUserId] : null,
+    {
+      title: pushTitle,
+      body: `${senderName}: ${task.message.slice(0, 100)}`,
+      tag: "galpao27-task",
+      url: "/tasks",
+      urgent: task.priority === "urgent",
+    }
+  ).catch(() => {}); // fire and forget
+
   res.status(201).json({
     id: task.id,
     message: task.message,

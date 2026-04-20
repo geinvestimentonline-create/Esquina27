@@ -1,7 +1,7 @@
 import { useState, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/AuthContext";
-import { CheckCircle2, Circle, Trash2, SendHorizonal, Users, User, Clock, AlertCircle, ChevronDown, Bell, BellOff, Volume2 } from "lucide-react";
+import { CheckCircle2, Circle, Trash2, SendHorizonal, Users, User, Clock, AlertCircle, ChevronDown, Bell, BellOff, BellRing, Volume2, BanIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -10,6 +10,7 @@ import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { cn } from "@/lib/utils";
 import { useTaskAlert, useTaskNotificationControls, unlockAudio, isAudioUnlocked } from "@/hooks/useTaskAlert";
+import { usePushSubscription } from "@/hooks/usePushSubscription";
 
 interface TaskItem {
   id: number;
@@ -61,13 +62,29 @@ export default function TasksPage() {
 
   const { muted, toggle: toggleMute } = useTaskNotificationControls();
   const [audioUnlocked, setAudioUnlocked] = useState(isAudioUnlocked);
+  const { status: pushStatus, subscribe: subscribePush, unsubscribe: unsubscribePush } = usePushSubscription();
+  const [pushLoading, setPushLoading] = useState(false);
 
   async function handleUnlockAudio() {
     const ok = await unlockAudio();
+    if (ok) setAudioUnlocked(true);
+  }
+
+  async function handleEnablePush() {
+    setPushLoading(true);
+    await handleUnlockAudio();
+    const ok = await subscribePush();
+    setPushLoading(false);
     if (ok) {
-      setAudioUnlocked(true);
-      toast({ title: "Som de alertas ativado!" });
+      toast({ title: "Notificações ativadas!", description: "Você receberá alertas mesmo com a tela bloqueada." });
+    } else {
+      toast({ title: "Não foi possível ativar", description: "Verifique as permissões do navegador.", variant: "destructive" });
     }
+  }
+
+  async function handleDisablePush() {
+    await unsubscribePush();
+    toast({ title: "Notificações desativadas." });
   }
 
   const { data: tasks = [], isLoading } = useQuery<TaskItem[]>({
@@ -179,17 +196,44 @@ export default function TasksPage() {
         </button>
       </div>
 
-      {/* Audio unlock banner — shown until user taps */}
-      {!audioUnlocked && !muted && (
+      {/* Push notification banner */}
+      {pushStatus === "unsubscribed" && !muted && (
+        <button
+          type="button"
+          onClick={handleEnablePush}
+          disabled={pushLoading}
+          className="w-full flex items-center gap-3 bg-primary/10 border border-primary/30 rounded-xl px-4 py-3 text-left hover:bg-primary/15 transition-colors disabled:opacity-60"
+        >
+          <BellRing size={20} className="text-primary flex-shrink-0" />
+          <div className="flex-1">
+            <p className="text-sm font-semibold text-foreground">
+              {pushLoading ? "Ativando notificações..." : "Toque para ativar notificações"}
+            </p>
+            <p className="text-xs text-muted-foreground">Receba alertas mesmo com o celular bloqueado</p>
+          </div>
+        </button>
+      )}
+
+      {pushStatus === "denied" && (
+        <div className="flex items-center gap-3 bg-destructive/10 border border-destructive/30 rounded-xl px-4 py-3">
+          <BanIcon size={18} className="text-destructive flex-shrink-0" />
+          <div>
+            <p className="text-sm font-semibold text-foreground">Notificações bloqueadas</p>
+            <p className="text-xs text-muted-foreground">Vá em Configurações do celular → Chrome → Notificações e ative.</p>
+          </div>
+        </div>
+      )}
+
+      {pushStatus === "subscribed" && !audioUnlocked && (
         <button
           type="button"
           onClick={handleUnlockAudio}
-          className="w-full flex items-center gap-3 bg-primary/10 border border-primary/30 rounded-xl px-4 py-3 text-left hover:bg-primary/15 transition-colors"
+          className="w-full flex items-center gap-3 bg-emerald-500/10 border border-emerald-500/20 rounded-xl px-4 py-3 text-left hover:bg-emerald-500/15 transition-colors"
         >
-          <Volume2 size={20} className="text-primary flex-shrink-0" />
+          <Volume2 size={18} className="text-emerald-400 flex-shrink-0" />
           <div>
-            <p className="text-sm font-semibold text-foreground">Toque aqui para ativar alertas sonoros</p>
-            <p className="text-xs text-muted-foreground">Necessário uma vez por sessão no celular</p>
+            <p className="text-sm font-semibold text-foreground">Toque para ativar o som dos alertas</p>
+            <p className="text-xs text-muted-foreground">Notificações ativas ✓ — toque para ativar o som quando o app estiver aberto</p>
           </div>
         </button>
       )}
