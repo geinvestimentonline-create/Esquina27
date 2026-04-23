@@ -59,7 +59,7 @@ interface NavItem {
 }
 
 const navItems: NavItem[] = [
-  { label: "Dashboard", href: "/", icon: <LayoutDashboard size={18} /> },
+  { label: "Dashboard", href: "/", icon: <LayoutDashboard size={18} />, masterOnly: true },
   { label: "Tarefas do Time", href: "/tasks", icon: <ListTodo size={18} /> },
   { label: "Scanner Rápido", href: "/scan", icon: <ScanLine size={18} />, permission: "quickScan" },
   { label: "Scanner Câmera", href: "/camera-scan", icon: <Camera size={18} />, permission: "cameraScan" },

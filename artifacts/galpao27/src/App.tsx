@@ -81,6 +81,17 @@ function Guard({
   return <>{children}</>;
 }
 
+function DashboardOrRedirect() {
+  const { isMaster } = useAuth();
+  const [, navigate] = useLocation();
+  if (!isMaster) {
+    // Redirect non-master users away from dashboard on mount
+    if (typeof window !== "undefined") navigate("/ponto", { replace: true });
+    return null;
+  }
+  return <DashboardPage />;
+}
+
 function AppRoutes() {
   const [location] = useLocation();
   const { user, loading } = useAuth();
@@ -105,7 +116,7 @@ function AppRoutes() {
     <Layout>
       <SSEConnector />
       <Switch>
-        <Route path="/" component={DashboardPage} />
+        <Route path="/" component={DashboardOrRedirect} />
         <Route path="/scan">
           <Guard permission="quickScan"><ScanPage /></Guard>
         </Route>
