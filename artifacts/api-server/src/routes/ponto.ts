@@ -98,6 +98,80 @@ router.get("/ponto/qr", requireAuth, async (req, res): Promise<void> => {
   });
 });
 
+// ─── POST /api/ponto/geofence — clock in/out via GPS only (no QR needed) ──────
+router.post("/ponto/geofence", requireAuth, async (req, res): Promise<void> => {
+  const userId = req.session!.userId!;
+  const { type, lat, lng } = req.body;
+
+  if (!type || !["entrada", "saida", "intervalo_inicio", "intervalo_fim"].includes(type)) {
+    res.status(400).json({ error: "Tipo inválido" });
+    return;
+  }
+
+  if (!lat || !lng) {
+    res.status(400).json({ error: "Localização necessária para usar o ponto por GPS" });
+    return;
+  }
+
+  const cfg = await getConfig();
+  if (!cfg) { res.status(500).json({ error: "Configuração não encontrada" }); return; }
+
+  if (!cfg.lat || !cfg.lng) {
+    res.status(400).json({
+      error: "A localização da empresa ainda não foi configurada. Peça para o responsável configurar na aba QR code.",
+    });
+    return;
+  }
+
+  const dist = distanceMeters(lat, lng, cfg.lat, cfg.lng);
+  if (dist > cfg.radiusMeters) {
+    res.status(403).json({
+      error: `Você está a ${Math.round(dist)}m da empresa. É necessário estar dentro de ${cfg.radiusMeters}m para registrar o ponto por GPS.`,
+      distance: Math.round(dist),
+      radiusMeters: cfg.radiusMeters,
+    });
+    return;
+  }
+
+  // Prevent duplicate clock for same type in last 5 minutes
+  const fiveMinAgo = new Date(Date.now() - 5 * 60 * 1000);
+  const recent = await db
+    .select()
+    .from(timeRecordsTable)
+    .where(and(eq(timeRecordsTable.userId, userId), eq(timeRecordsTable.type, type), gte(timeRecordsTable.recordedAt, fiveMinAgo)))
+    .limit(1);
+
+  if (recent.length > 0) {
+    res.status(409).json({ error: "Ponto já registrado nos últimos 5 minutos" });
+    return;
+  }
+
+  const [record] = await db.insert(timeRecordsTable).values({
+    userId,
+    sessionId: null,
+    type,
+    lat,
+    lng,
+    status: "ok",
+  }).returning();
+
+  const messages: Record<string, string> = {
+    entrada: "Entrada registrada pelo GPS!",
+    saida: "Saída registrada pelo GPS!",
+    intervalo_inicio: "Início de intervalo registrado pelo GPS!",
+    intervalo_fim: "Retorno de intervalo registrado pelo GPS!",
+  };
+
+  res.json({
+    ok: true,
+    status: "ok",
+    message: messages[type] ?? "Ponto registrado!",
+    recordId: record.id,
+    recordedAt: record.recordedAt.toISOString(),
+    distance: Math.round(dist),
+  });
+});
+
 // ─── POST /api/ponto/clock — employee clocks in/out ──────────────────────────
 router.post("/ponto/clock", requireAuth, async (req, res): Promise<void> => {
   const userId = req.session!.userId!;

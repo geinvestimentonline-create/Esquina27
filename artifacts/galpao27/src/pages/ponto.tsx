@@ -7,7 +7,7 @@ import { useToast } from "@/hooks/use-toast";
 import {
   LogIn, LogOut, Coffee, RotateCcw, QrCode,
   Clock, AlertTriangle, MapPin, RefreshCw, Users,
-  ShieldCheck, Timer, Settings, CheckCircle2
+  ShieldCheck, Timer, Settings, CheckCircle2, Navigation, Loader2
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { format, parseISO } from "date-fns";
@@ -138,15 +138,73 @@ function ClockInPanel() {
   const [manualToken, setManualToken] = useState("");
   const [showManual, setShowManual] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [gpsLoading, setGpsLoading] = useState(false);
+  const [gpsStatus, setGpsStatus] = useState<{ dist: number; inside: boolean } | null>(null);
   const scannerRef = useRef<HTMLDivElement>(null);
   const html5QrRef = useRef<unknown>(null);
   const qc = useQueryClient();
+
+  const { data: qrCfg } = useQuery<QrData>({
+    queryKey: ["ponto-qr"],
+    queryFn: () => apiFetch("/api/ponto/qr"),
+    staleTime: 0,
+  });
 
   const { data: myRecords = [] } = useQuery<TimeRecord[]>({
     queryKey: ["ponto-my-records"],
     queryFn: () => apiFetch("/api/ponto/my-records?days=1"),
     refetchInterval: 30000,
   });
+
+  // Live GPS distance indicator (poll every 15s if location configured)
+  useEffect(() => {
+    if (!qrCfg?.hasLocation) { setGpsStatus(null); return; }
+    let cancelled = false;
+    async function poll() {
+      const loc = await getLocation(4000);
+      if (cancelled || !loc) return;
+      // we need cfg lat/lng — fetch from config endpoint
+      const cfg = await apiFetch<CompanyConfig>("/api/ponto/config").catch(() => null);
+      if (!cfg?.lat || !cfg.lng || cancelled) return;
+      const R = 6371000;
+      const dLat = (loc.lat - cfg.lat) * Math.PI / 180;
+      const dLng = (loc.lng - cfg.lng) * Math.PI / 180;
+      const a = Math.sin(dLat / 2) ** 2 +
+        Math.cos(cfg.lat * Math.PI / 180) * Math.cos(loc.lat * Math.PI / 180) *
+        Math.sin(dLng / 2) ** 2;
+      const dist = Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+      if (!cancelled) setGpsStatus({ dist, inside: dist <= cfg.radiusMeters });
+    }
+    poll();
+    const iv = setInterval(poll, 15000);
+    return () => { cancelled = true; clearInterval(iv); };
+  }, [qrCfg?.hasLocation]);
+
+  async function clockInByGps() {
+    setGpsLoading(true);
+    try {
+      const loc = await getLocation(6000);
+      if (!loc) {
+        toast({ title: "GPS não disponível", description: "Ative a localização e tente novamente.", variant: "destructive" });
+        return;
+      }
+      const data = await apiFetch<{ ok: boolean; message: string; distance: number }>(
+        "/api/ponto/geofence",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ type: selectedType, lat: loc.lat, lng: loc.lng }),
+        }
+      );
+      toast({ title: data.message, description: `Você está a ${data.distance}m da empresa` });
+      qc.invalidateQueries({ queryKey: ["ponto-my-records"] });
+      qc.invalidateQueries({ queryKey: ["ponto-admin"] });
+    } catch (err: unknown) {
+      toast({ title: "Não foi possível registrar", description: (err as Error).message, variant: "destructive" });
+    } finally {
+      setGpsLoading(false);
+    }
+  }
 
   async function clockIn(token: string) {
     setLoading(true);
@@ -220,19 +278,10 @@ function ClockInPanel() {
     new Date(r.recordedAt).toDateString() === new Date().toDateString()
   );
 
+  const busy = loading || gpsLoading;
+
   return (
     <div className="space-y-4">
-      {/* Info box */}
-      <div className="flex items-start gap-3 rounded-xl border border-primary/20 bg-primary/5 px-4 py-3">
-        <ShieldCheck size={18} className="text-primary mt-0.5 shrink-0" />
-        <div>
-          <p className="text-sm font-medium text-foreground">Ponto disponível a qualquer hora</p>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Escaneie o QR code da aba "QR code" ou peça para alguém mostrar na tela
-          </p>
-        </div>
-      </div>
-
       {/* Type selector */}
       <div className="grid grid-cols-2 gap-2">
         {Object.entries(TYPE_LABELS).map(([type, { label, icon, color }]) => (
@@ -251,7 +300,54 @@ function ClockInPanel() {
         ))}
       </div>
 
-      {/* Scanner */}
+      {/* ── GPS button (primary method when location is configured) ── */}
+      {qrCfg?.hasLocation && (
+        <div className="space-y-2">
+          {/* Distance indicator */}
+          {gpsStatus && (
+            <div className={cn(
+              "flex items-center gap-2 rounded-lg px-3 py-2 text-xs border",
+              gpsStatus.inside
+                ? "border-emerald-500/30 bg-emerald-500/5 text-emerald-400"
+                : "border-amber-500/30 bg-amber-500/5 text-amber-400"
+            )}>
+              <Navigation size={12} className="shrink-0" />
+              {gpsStatus.inside
+                ? `Você está dentro da empresa (${gpsStatus.dist}m) — pode registrar pelo GPS`
+                : `Você está a ${gpsStatus.dist}m da empresa — fora do raio permitido`
+              }
+            </div>
+          )}
+
+          <Button
+            className={cn(
+              "w-full h-14 text-base gap-2",
+              gpsStatus?.inside
+                ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+                : ""
+            )}
+            disabled={busy}
+            onClick={clockInByGps}
+          >
+            {gpsLoading
+              ? <Loader2 size={20} className="animate-spin" />
+              : <Navigation size={20} />
+            }
+            {gpsLoading
+              ? "Verificando localização..."
+              : `Registrar pelo GPS — ${TYPE_LABELS[selectedType]?.label}`
+            }
+          </Button>
+
+          <div className="relative flex items-center gap-2">
+            <div className="flex-1 h-px bg-border" />
+            <span className="text-xs text-muted-foreground">ou</span>
+            <div className="flex-1 h-px bg-border" />
+          </div>
+        </div>
+      )}
+
+      {/* ── QR scanner ── */}
       {scanning ? (
         <div className="space-y-3">
           <div id="ponto-qr-reader" ref={scannerRef} className="rounded-xl overflow-hidden border border-border" />
@@ -259,7 +355,12 @@ function ClockInPanel() {
         </div>
       ) : (
         <div className="space-y-2">
-          <Button className="w-full h-14 text-base gap-2" disabled={loading} onClick={startScanner}>
+          <Button
+            variant={qrCfg?.hasLocation ? "outline" : "default"}
+            className="w-full h-14 text-base gap-2"
+            disabled={busy}
+            onClick={startScanner}
+          >
             <QrCode size={20} />
             {loading ? "Registrando..." : `Escanear QR — ${TYPE_LABELS[selectedType]?.label}`}
           </Button>
@@ -283,7 +384,7 @@ function ClockInPanel() {
             className="flex-1 bg-background border border-border rounded-lg px-3 py-2 text-sm font-mono tracking-widest text-center"
             maxLength={8}
           />
-          <Button disabled={manualToken.length < 6 || loading} onClick={() => clockIn(manualToken)}>
+          <Button disabled={manualToken.length < 6 || busy} onClick={() => clockIn(manualToken)}>
             OK
           </Button>
         </div>
