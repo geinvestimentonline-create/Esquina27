@@ -3,6 +3,7 @@ import { logger } from "./lib/logger";
 import { db, pool, usersTable, userPermissionsTable } from "@workspace/db";
 import { populateVariationsCache } from "./routes/variations";
 import bcrypt from "bcryptjs";
+import crypto from "crypto";
 
 const rawPort = process.env["PORT"];
 
@@ -16,6 +17,61 @@ const port = Number(rawPort);
 
 if (Number.isNaN(port) || port <= 0) {
   throw new Error(`Invalid PORT value: "${rawPort}"`);
+}
+
+async function ensurePontoTables() {
+  const client = await pool.connect();
+  try {
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS company_sessions (
+        id SERIAL PRIMARY KEY,
+        date DATE NOT NULL,
+        opened_by INTEGER REFERENCES users(id),
+        opened_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        closed_at TIMESTAMPTZ,
+        totp_secret TEXT NOT NULL,
+        lat DOUBLE PRECISION,
+        lng DOUBLE PRECISION,
+        radius_meters INTEGER NOT NULL DEFAULT 200
+      )
+    `);
+
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS time_records (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id),
+        session_id INTEGER REFERENCES company_sessions(id),
+        type TEXT NOT NULL,
+        recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        lat DOUBLE PRECISION,
+        lng DOUBLE PRECISION,
+        status TEXT NOT NULL DEFAULT 'ok',
+        notes TEXT
+      )
+    `);
+
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS company_config (
+        id SERIAL PRIMARY KEY,
+        totp_secret TEXT NOT NULL,
+        lat DOUBLE PRECISION,
+        lng DOUBLE PRECISION,
+        radius_meters INTEGER NOT NULL DEFAULT 200,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+
+    const { rows } = await client.query("SELECT id FROM company_config LIMIT 1");
+    if (rows.length === 0) {
+      const secret = crypto.randomBytes(32).toString("hex");
+      await client.query("INSERT INTO company_config (totp_secret) VALUES ($1)", [secret]);
+      logger.info("company_config seeded with new TOTP secret");
+    }
+
+    logger.info("Ponto tables ensured");
+  } finally {
+    client.release();
+  }
 }
 
 async function ensureDefaultUsers() {
@@ -80,6 +136,7 @@ function startDbKeepalive() {
 }
 
 async function start() {
+  await ensurePontoTables();
   await ensureDefaultUsers();
   await warmupDb();
   await populateVariationsCache();
