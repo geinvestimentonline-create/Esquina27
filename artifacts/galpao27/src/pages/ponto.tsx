@@ -534,9 +534,16 @@ function LocationPanel({ onDone }: { onDone: () => void }) {
   // CEP state
   const [cep, setCep] = useState("");
   const [numero, setNumero] = useState("");
-  const [addressPreview, setAddressPreview] = useState<string | null>(null);
-  const [addressComponents, setAddressComponents] = useState<{ street: string; city: string; state: string } | null>(null);
+  const [cepData, setCepData] = useState<{ logradouro: string; bairro: string; localidade: string; uf: string } | null>(null);
   const [cepLoading, setCepLoading] = useState(false);
+
+  // Derived from cepData + numero
+  const addressPreview = cepData
+    ? [numero && `nº ${numero}`, cepData.logradouro, cepData.bairro, cepData.localidade, cepData.uf].filter(Boolean).join(", ")
+    : null;
+  const addressComponents = cepData
+    ? { street: [numero, cepData.logradouro].filter(Boolean).join(" "), city: cepData.localidade, state: cepData.uf }
+    : null;
 
   const { data: cfg } = useQuery<CompanyConfig>({
     queryKey: ["ponto-config"],
@@ -575,8 +582,7 @@ function LocationPanel({ onDone }: { onDone: () => void }) {
     const clean = cepValue.replace(/\D/g, "");
     if (clean.length !== 8) return;
     setCepLoading(true);
-    setAddressPreview(null);
-    setAddressComponents(null);
+    setCepData(null);
     try {
       const res = await fetch(`https://viacep.com.br/ws/${clean}/json/`);
       const data = await res.json() as { erro?: boolean; logradouro?: string; bairro?: string; localidade?: string; uf?: string };
@@ -584,12 +590,12 @@ function LocationPanel({ onDone }: { onDone: () => void }) {
         toast({ title: "CEP não encontrado", variant: "destructive" });
         return;
       }
-      const street = [numero, data.logradouro].filter(Boolean).join(" ");
-      const city = data.localidade ?? "";
-      const state = data.uf ?? "";
-      const preview = [numero && `nº ${numero}`, data.logradouro, data.bairro, city, state].filter(Boolean).join(", ");
-      setAddressPreview(preview);
-      setAddressComponents({ street, city, state });
+      setCepData({
+        logradouro: data.logradouro ?? "",
+        bairro: data.bairro ?? "",
+        localidade: data.localidade ?? "",
+        uf: data.uf ?? "",
+      });
     } catch {
       toast({ title: "Erro ao buscar CEP", variant: "destructive" });
     } finally {
@@ -716,7 +722,7 @@ function LocationPanel({ onDone }: { onDone: () => void }) {
                   onChange={e => {
                     const formatted = formatCep(e.target.value);
                     setCep(formatted);
-                    setAddressPreview(null);
+                    setCepData(null);
                     if (formatted.replace(/\D/g, "").length === 8) {
                       lookupCep(formatted);
                     }
@@ -739,7 +745,7 @@ function LocationPanel({ onDone }: { onDone: () => void }) {
                 type="text"
                 placeholder="Ex: 142"
                 value={numero}
-                onChange={e => { setNumero(e.target.value); setAddressPreview(null); }}
+                onChange={e => setNumero(e.target.value)}
                 className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm"
               />
             </div>
