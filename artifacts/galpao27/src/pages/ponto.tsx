@@ -529,13 +529,32 @@ function LocationPanel({ onDone }: { onDone: () => void }) {
   const qc = useQueryClient();
   const [saving, setSaving] = useState(false);
   const [radiusInput, setRadiusInput] = useState("200");
+  const [mode, setMode] = useState<"gps" | "cep">("gps");
+
+  // CEP state
+  const [cep, setCep] = useState("");
+  const [numero, setNumero] = useState("");
+  const [addressPreview, setAddressPreview] = useState<string | null>(null);
+  const [cepLoading, setCepLoading] = useState(false);
 
   const { data: cfg } = useQuery<CompanyConfig>({
     queryKey: ["ponto-config"],
     queryFn: () => apiFetch("/api/ponto/config"),
   });
 
-  async function saveLocation() {
+  async function persist(lat: number, lng: number, description: string) {
+    await apiFetch("/api/ponto/config", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ lat, lng, radiusMeters: parseInt(radiusInput) || 200 }),
+    });
+    toast({ title: "Localização salva!", description: description });
+    qc.invalidateQueries({ queryKey: ["ponto-config"] });
+    qc.invalidateQueries({ queryKey: ["ponto-qr"] });
+    onDone();
+  }
+
+  async function saveByGps() {
     setSaving(true);
     try {
       const loc = await getLocation(6000);
@@ -543,17 +562,53 @@ function LocationPanel({ onDone }: { onDone: () => void }) {
         toast({ title: "GPS não disponível", description: "Ative a localização e tente novamente.", variant: "destructive" });
         return;
       }
-      await apiFetch("/api/ponto/config", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ lat: loc.lat, lng: loc.lng, radiusMeters: parseInt(radiusInput) || 200 }),
-      });
-      toast({ title: "Localização da empresa salva!", description: `Raio de ${radiusInput}m configurado` });
-      qc.invalidateQueries({ queryKey: ["ponto-config"] });
-      qc.invalidateQueries({ queryKey: ["ponto-qr"] });
-      onDone();
+      await persist(loc.lat, loc.lng, `Raio de ${radiusInput}m — via GPS`);
     } catch (err: unknown) {
       toast({ title: "Erro", description: (err as Error).message, variant: "destructive" });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function lookupCep() {
+    const clean = cep.replace(/\D/g, "");
+    if (clean.length !== 8) return;
+    setCepLoading(true);
+    setAddressPreview(null);
+    try {
+      const res = await fetch(`https://viacep.com.br/ws/${clean}/json/`);
+      const data = await res.json() as { erro?: boolean; logradouro?: string; bairro?: string; localidade?: string; uf?: string };
+      if (data.erro) {
+        toast({ title: "CEP não encontrado", variant: "destructive" });
+        return;
+      }
+      const parts = [numero && `${numero},`, data.logradouro, data.bairro, data.localidade, data.uf, "Brasil"].filter(Boolean);
+      setAddressPreview(parts.join(" "));
+    } catch {
+      toast({ title: "Erro ao buscar CEP", variant: "destructive" });
+    } finally {
+      setCepLoading(false);
+    }
+  }
+
+  async function saveByCep() {
+    if (!addressPreview) return;
+    setSaving(true);
+    try {
+      const query = encodeURIComponent(addressPreview);
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/search?q=${query}&format=json&limit=1&countrycodes=br`,
+        { headers: { "Accept-Language": "pt-BR" } }
+      );
+      const results = await res.json() as Array<{ lat: string; lon: string; display_name: string }>;
+      if (!results.length) {
+        toast({ title: "Endereço não encontrado", description: "Tente adicionar mais detalhes ou use o GPS.", variant: "destructive" });
+        return;
+      }
+      const { lat, lon, display_name } = results[0];
+      await persist(parseFloat(lat), parseFloat(lon), display_name.split(",").slice(0, 3).join(","));
+    } catch (err: unknown) {
+      toast({ title: "Erro ao geocodificar endereço", description: (err as Error).message, variant: "destructive" });
     } finally {
       setSaving(false);
     }
@@ -574,6 +629,11 @@ function LocationPanel({ onDone }: { onDone: () => void }) {
     }
   }
 
+  const formatCep = (v: string) => {
+    const d = v.replace(/\D/g, "").slice(0, 8);
+    return d.length > 5 ? `${d.slice(0, 5)}-${d.slice(5)}` : d;
+  };
+
   return (
     <div className="bg-card border border-card-border rounded-xl p-4 space-y-4">
       <div>
@@ -581,7 +641,7 @@ function LocationPanel({ onDone }: { onDone: () => void }) {
           <MapPin size={14} className="text-primary" /> Localização da empresa
         </p>
         <p className="text-xs text-muted-foreground mt-1">
-          Fique no portão ou dentro da empresa e clique para salvar a localização. Funcionários precisarão estar dentro do raio para bater o ponto.
+          Funcionários precisarão estar dentro do raio configurado para bater o ponto.
         </p>
       </div>
 
@@ -592,6 +652,27 @@ function LocationPanel({ onDone }: { onDone: () => void }) {
         </div>
       )}
 
+      {/* Mode selector */}
+      <div className="flex gap-1 bg-background border border-border rounded-lg p-1">
+        <button
+          type="button"
+          onClick={() => setMode("gps")}
+          className={cn("flex-1 text-xs py-1.5 rounded-md font-medium transition-colors",
+            mode === "gps" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}
+        >
+          Minha localização (GPS)
+        </button>
+        <button
+          type="button"
+          onClick={() => setMode("cep")}
+          className={cn("flex-1 text-xs py-1.5 rounded-md font-medium transition-colors",
+            mode === "cep" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}
+        >
+          Buscar por CEP
+        </button>
+      </div>
+
+      {/* Radius */}
       <div className="flex items-center gap-2">
         <label className="text-xs text-muted-foreground whitespace-nowrap">Raio (m):</label>
         <input
@@ -602,17 +683,84 @@ function LocationPanel({ onDone }: { onDone: () => void }) {
         />
       </div>
 
-      <div className="flex gap-2">
-        <Button className="flex-1 gap-2" onClick={saveLocation} disabled={saving}>
-          <MapPin size={14} />
-          {saving ? "Salvando..." : "Usar minha localização agora"}
-        </Button>
-        {cfg?.lat && (
-          <Button variant="outline" className="border-destructive/30 text-destructive" onClick={clearLocation}>
-            Remover
+      {mode === "gps" ? (
+        <div className="flex gap-2">
+          <Button className="flex-1 gap-2" onClick={saveByGps} disabled={saving}>
+            <Navigation size={14} />
+            {saving ? "Salvando..." : "Usar minha localização agora"}
           </Button>
-        )}
-      </div>
+          {cfg?.lat && (
+            <Button variant="outline" className="border-destructive/30 text-destructive" onClick={clearLocation}>
+              Remover
+            </Button>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <div className="flex gap-2">
+            <div className="flex-1">
+              <label className="text-xs text-muted-foreground mb-1 block">CEP</label>
+              <input
+                type="text"
+                placeholder="00000-000"
+                value={cep}
+                onChange={e => {
+                  const formatted = formatCep(e.target.value);
+                  setCep(formatted);
+                  setAddressPreview(null);
+                  if (formatted.replace(/\D/g, "").length === 8) {
+                    setTimeout(lookupCep, 100);
+                  }
+                }}
+                className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm font-mono"
+                maxLength={9}
+              />
+            </div>
+            <div className="w-24">
+              <label className="text-xs text-muted-foreground mb-1 block">Número</label>
+              <input
+                type="text"
+                placeholder="Ex: 142"
+                value={numero}
+                onChange={e => { setNumero(e.target.value); setAddressPreview(null); }}
+                className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+
+          {cepLoading && (
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <Loader2 size={12} className="animate-spin" /> Buscando CEP...
+            </div>
+          )}
+
+          {addressPreview && !cepLoading && (
+            <div className="bg-emerald-500/10 border border-emerald-500/20 rounded-lg px-3 py-2 text-xs text-emerald-400">
+              <p className="font-semibold mb-0.5">Endereço encontrado:</p>
+              <p className="text-emerald-300">{addressPreview}</p>
+            </div>
+          )}
+
+          <div className="flex gap-2">
+            <Button
+              className="flex-1 gap-2"
+              onClick={saveByCep}
+              disabled={saving || !addressPreview}
+            >
+              <MapPin size={14} />
+              {saving ? "Buscando coordenadas..." : "Salvar este endereço"}
+            </Button>
+            {cfg?.lat && (
+              <Button variant="outline" className="border-destructive/30 text-destructive" onClick={clearLocation}>
+                Remover
+              </Button>
+            )}
+          </div>
+          <p className="text-xs text-muted-foreground text-center">
+            Digite o CEP para buscar o endereço automaticamente
+          </p>
+        </div>
+      )}
     </div>
   );
 }
