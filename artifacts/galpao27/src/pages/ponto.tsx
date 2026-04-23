@@ -535,6 +535,7 @@ function LocationPanel({ onDone }: { onDone: () => void }) {
   const [cep, setCep] = useState("");
   const [numero, setNumero] = useState("");
   const [addressPreview, setAddressPreview] = useState<string | null>(null);
+  const [addressComponents, setAddressComponents] = useState<{ street: string; city: string; state: string } | null>(null);
   const [cepLoading, setCepLoading] = useState(false);
 
   const { data: cfg } = useQuery<CompanyConfig>({
@@ -575,6 +576,7 @@ function LocationPanel({ onDone }: { onDone: () => void }) {
     if (clean.length !== 8) return;
     setCepLoading(true);
     setAddressPreview(null);
+    setAddressComponents(null);
     try {
       const res = await fetch(`https://viacep.com.br/ws/${clean}/json/`);
       const data = await res.json() as { erro?: boolean; logradouro?: string; bairro?: string; localidade?: string; uf?: string };
@@ -582,8 +584,12 @@ function LocationPanel({ onDone }: { onDone: () => void }) {
         toast({ title: "CEP não encontrado", variant: "destructive" });
         return;
       }
-      const parts = [numero && `${numero},`, data.logradouro, data.bairro, data.localidade, data.uf, "Brasil"].filter(Boolean);
-      setAddressPreview(parts.join(" "));
+      const street = [numero, data.logradouro].filter(Boolean).join(" ");
+      const city = data.localidade ?? "";
+      const state = data.uf ?? "";
+      const preview = [numero && `nº ${numero}`, data.logradouro, data.bairro, city, state].filter(Boolean).join(", ");
+      setAddressPreview(preview);
+      setAddressComponents({ street, city, state });
     } catch {
       toast({ title: "Erro ao buscar CEP", variant: "destructive" });
     } finally {
@@ -592,23 +598,25 @@ function LocationPanel({ onDone }: { onDone: () => void }) {
   }
 
   async function saveByCep() {
-    if (!addressPreview) return;
+    if (!addressPreview || !addressComponents) return;
     setSaving(true);
     try {
-      const query = encodeURIComponent(addressPreview);
-      const res = await fetch(
-        `https://nominatim.openstreetmap.org/search?q=${query}&format=json&limit=1&countrycodes=br`,
-        { headers: { "Accept-Language": "pt-BR" } }
+      const params = new URLSearchParams({
+        street: addressComponents.street,
+        city: addressComponents.city,
+        state: addressComponents.state,
+      });
+      const results = await apiFetch<Array<{ lat: string; lon: string; display_name: string }>>(
+        `/api/ponto/geocode?${params}`
       );
-      const results = await res.json() as Array<{ lat: string; lon: string; display_name: string }>;
       if (!results.length) {
-        toast({ title: "Endereço não encontrado", description: "Tente adicionar mais detalhes ou use o GPS.", variant: "destructive" });
+        toast({ title: "Endereço não encontrado", description: "Verifique o CEP e o número, ou use o GPS.", variant: "destructive" });
         return;
       }
       const { lat, lon, display_name } = results[0];
       await persist(parseFloat(lat), parseFloat(lon), display_name.split(",").slice(0, 3).join(","));
     } catch (err: unknown) {
-      toast({ title: "Erro ao geocodificar endereço", description: (err as Error).message, variant: "destructive" });
+      toast({ title: "Erro ao buscar coordenadas", description: (err as Error).message, variant: "destructive" });
     } finally {
       setSaving(false);
     }

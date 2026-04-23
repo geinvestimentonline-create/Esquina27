@@ -299,4 +299,40 @@ router.get("/ponto/admin", requireAuth, async (req, res): Promise<void> => {
   })));
 });
 
+// ─── Geocode address via Nominatim (proxied to add User-Agent) ────────────────
+// Accepts: ?street=...&city=...&state=...  OR  ?q=... (free text fallback)
+router.get("/ponto/geocode", requireAuth, async (req, res) => {
+  const { q, street, city, state } = req.query as { q?: string; street?: string; city?: string; state?: string };
+
+  let url: string;
+  if (street && city) {
+    const params = new URLSearchParams({
+      street: street,
+      city: city,
+      ...(state ? { state } : {}),
+      country: "Brazil",
+      format: "json",
+      limit: "1",
+      countrycodes: "br",
+    });
+    url = `https://nominatim.openstreetmap.org/search?${params}`;
+  } else if (q) {
+    url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=1&countrycodes=br`;
+  } else {
+    return res.status(400).json({ error: "Informe street+city ou q" });
+  }
+
+  const response = await fetch(url, {
+    headers: {
+      "User-Agent": "Galpao27App/1.0 (contact@galpao27.com.br)",
+      "Accept-Language": "pt-BR",
+    },
+  });
+
+  if (!response.ok) return res.status(502).json({ error: "Erro ao consultar geocodificação" });
+
+  const results = await response.json() as Array<{ lat: string; lon: string; display_name: string }>;
+  return res.json(results);
+});
+
 export default router;
