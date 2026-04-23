@@ -570,8 +570,8 @@ function LocationPanel({ onDone }: { onDone: () => void }) {
     }
   }
 
-  async function lookupCep() {
-    const clean = cep.replace(/\D/g, "");
+  async function lookupCep(cepValue: string) {
+    const clean = cepValue.replace(/\D/g, "");
     if (clean.length !== 8) return;
     setCepLoading(true);
     setAddressPreview(null);
@@ -697,26 +697,35 @@ function LocationPanel({ onDone }: { onDone: () => void }) {
         </div>
       ) : (
         <div className="space-y-3">
-          <div className="flex gap-2">
-            <div className="flex-1">
+          <div className="space-y-2">
+            <div>
               <label className="text-xs text-muted-foreground mb-1 block">CEP</label>
-              <input
-                type="text"
-                placeholder="00000-000"
-                value={cep}
-                onChange={e => {
-                  const formatted = formatCep(e.target.value);
-                  setCep(formatted);
-                  setAddressPreview(null);
-                  if (formatted.replace(/\D/g, "").length === 8) {
-                    setTimeout(lookupCep, 100);
-                  }
-                }}
-                className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm font-mono"
-                maxLength={9}
-              />
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  placeholder="00000-000"
+                  value={cep}
+                  onChange={e => {
+                    const formatted = formatCep(e.target.value);
+                    setCep(formatted);
+                    setAddressPreview(null);
+                    if (formatted.replace(/\D/g, "").length === 8) {
+                      lookupCep(formatted);
+                    }
+                  }}
+                  className="flex-1 bg-background border border-border rounded-lg px-3 py-2 text-sm font-mono"
+                  maxLength={9}
+                />
+                <Button
+                  variant="outline"
+                  onClick={() => lookupCep(cep)}
+                  disabled={cepLoading || cep.replace(/\D/g, "").length !== 8}
+                >
+                  {cepLoading ? <Loader2 size={14} className="animate-spin" /> : "Buscar"}
+                </Button>
+              </div>
             </div>
-            <div className="w-24">
+            <div>
               <label className="text-xs text-muted-foreground mb-1 block">Número</label>
               <input
                 type="text"
@@ -727,12 +736,6 @@ function LocationPanel({ onDone }: { onDone: () => void }) {
               />
             </div>
           </div>
-
-          {cepLoading && (
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Loader2 size={12} className="animate-spin" /> Buscando CEP...
-            </div>
-          )}
 
           {addressPreview && !cepLoading && (
             <div className="bg-emerald-500/10 border border-emerald-500/20 rounded-lg px-3 py-2 text-xs text-emerald-400">
