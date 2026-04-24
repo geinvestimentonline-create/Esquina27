@@ -416,6 +416,7 @@ function TeamPanel() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editTime, setEditTime] = useState("");
   const [editType, setEditType] = useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [exportStart, setExportStart] = useState(() => {
     const d = new Date(); d.setDate(1);
     return d.toISOString().slice(0, 10);
@@ -446,6 +447,7 @@ function TeamPanel() {
   async function deleteRecord(id: number) {
     try {
       await apiFetch(`/api/ponto/records/${id}`, { method: "DELETE" });
+      setConfirmDeleteId(null);
       qc.invalidateQueries({ queryKey: ["ponto-admin", date] });
       toast({ title: "Registro excluído" });
     } catch (e: unknown) {
@@ -455,13 +457,16 @@ function TeamPanel() {
 
   async function saveEdit(r: TimeRecord) {
     try {
-      const dateStr = r.recordedAt.slice(0, 10);
+      // Build date string from LOCAL date of the record, combine with the
+      // user-entered LOCAL time, then let Date parse it as local time → UTC
+      const localDate = format(parseISO(r.recordedAt), "yyyy-MM-dd");
+      const localDt = new Date(`${localDate}T${editTime}:00`);
       await apiFetch(`/api/ponto/records/${r.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           type: editType || r.type,
-          recordedAt: `${dateStr}T${editTime}:00.000Z`,
+          recordedAt: localDt.toISOString(),
         }),
       });
       setEditingId(null);
@@ -476,6 +481,7 @@ function TeamPanel() {
     setEditingId(r.id);
     setEditTime(format(parseISO(r.recordedAt), "HH:mm"));
     setEditType(r.type);
+    setConfirmDeleteId(null);
   }
 
   function downloadCsv() {
@@ -558,13 +564,26 @@ function TeamPanel() {
                         <button onClick={() => saveEdit(r)} className="text-emerald-400 hover:text-emerald-300 ml-auto"><Check size={13} /></button>
                         <button onClick={() => setEditingId(null)} className="text-muted-foreground hover:text-foreground"><X size={13} /></button>
                       </>
+                    ) : confirmDeleteId === r.id ? (
+                      <>
+                        <span className="text-foreground text-xs">{tl?.label}</span>
+                        <span className="ml-auto text-xs text-red-400 font-medium">Excluir?</span>
+                        <button
+                          onClick={() => deleteRecord(r.id)}
+                          className="text-xs bg-red-500 text-white rounded px-1.5 py-0.5 hover:bg-red-600"
+                        >Sim</button>
+                        <button
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="text-xs text-muted-foreground hover:text-foreground"
+                        ><X size={13} /></button>
+                      </>
                     ) : (
                       <>
                         <span className="text-foreground text-xs">{tl?.label}</span>
                         {r.status !== "ok" && <AlertTriangle size={11} className={cn(sl.color)} />}
-                        <span className="text-muted-foreground ml-auto font-mono text-xs">{format(parseISO(r.recordedAt), "HH:mm")}</span>
-                        <button onClick={() => startEdit(r)} className="text-muted-foreground hover:text-primary ml-1"><Pencil size={12} /></button>
-                        <button onClick={() => deleteRecord(r.id)} className="text-muted-foreground hover:text-red-400"><Trash2 size={12} /></button>
+                        <button onClick={() => startEdit(r)} className="text-muted-foreground hover:text-primary ml-auto"><Pencil size={12} /></button>
+                        <span className="text-muted-foreground font-mono text-xs w-10 text-right">{format(parseISO(r.recordedAt), "HH:mm")}</span>
+                        <button onClick={() => setConfirmDeleteId(r.id)} className="text-muted-foreground hover:text-red-400"><Trash2 size={12} /></button>
                       </>
                     )}
                   </div>
