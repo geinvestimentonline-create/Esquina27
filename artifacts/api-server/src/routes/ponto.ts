@@ -299,6 +299,183 @@ router.get("/ponto/admin", requireAuth, async (req, res): Promise<void> => {
   })));
 });
 
+// ─── GET /api/ponto/all-users — list all users (master) ──────────────────────
+router.get("/ponto/all-users", requireAuth, async (req, res): Promise<void> => {
+  const userId = req.session!.userId!;
+  const [me] = await db.select().from(usersTable).where(eq(usersTable.id, userId));
+  if (me?.role !== "master") { res.status(403).json({ error: "Sem permissão" }); return; }
+  const users = await db.select({ id: usersTable.id, name: usersTable.name }).from(usersTable).orderBy(usersTable.name);
+  res.json(users);
+});
+
+// ─── DELETE /api/ponto/records/:id — master delete a record ──────────────────
+router.delete("/ponto/records/:id", requireAuth, async (req, res): Promise<void> => {
+  const userId = req.session!.userId!;
+  const [me] = await db.select().from(usersTable).where(eq(usersTable.id, userId));
+  if (me?.role !== "master") { res.status(403).json({ error: "Sem permissão" }); return; }
+
+  const id = parseInt(req.params.id);
+  if (isNaN(id)) { res.status(400).json({ error: "ID inválido" }); return; }
+
+  await db.delete(timeRecordsTable).where(eq(timeRecordsTable.id, id));
+  logger.info({ userId, recordId: id }, "Ponto record deleted by master");
+  res.json({ ok: true });
+});
+
+// ─── PATCH /api/ponto/records/:id — master edit a record ─────────────────────
+router.patch("/ponto/records/:id", requireAuth, async (req, res): Promise<void> => {
+  const userId = req.session!.userId!;
+  const [me] = await db.select().from(usersTable).where(eq(usersTable.id, userId));
+  if (me?.role !== "master") { res.status(403).json({ error: "Sem permissão" }); return; }
+
+  const id = parseInt(req.params.id);
+  if (isNaN(id)) { res.status(400).json({ error: "ID inválido" }); return; }
+
+  const { type, recordedAt, notes } = req.body;
+  const validTypes = ["entrada", "saida", "intervalo_inicio", "intervalo_fim"];
+  if (type && !validTypes.includes(type)) { res.status(400).json({ error: "Tipo inválido" }); return; }
+
+  const update: Record<string, unknown> = {};
+  if (type) update.type = type;
+  if (recordedAt) update.recordedAt = new Date(recordedAt);
+  if (notes !== undefined) update.notes = notes;
+
+  if (Object.keys(update).length === 0) { res.status(400).json({ error: "Nenhum campo para atualizar" }); return; }
+
+  const [updated] = await db.update(timeRecordsTable).set(update).where(eq(timeRecordsTable.id, id)).returning();
+  logger.info({ userId, recordId: id, update }, "Ponto record edited by master");
+  res.json({ ok: true, record: updated });
+});
+
+// ─── GET /api/ponto/report — hours report per user for a date range ───────────
+router.get("/ponto/report", requireAuth, async (req, res): Promise<void> => {
+  const userId = req.session!.userId!;
+  const [me] = await db.select().from(usersTable).where(eq(usersTable.id, userId));
+  if (me?.role !== "master") { res.status(403).json({ error: "Sem permissão" }); return; }
+
+  const { startDate, endDate } = req.query as { startDate?: string; endDate?: string };
+  const start = startDate || new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const end = endDate || new Date().toISOString().slice(0, 10);
+
+  const rows = await db.execute(sql.raw(`
+    SELECT
+      tr.id, tr.type, tr.recorded_at, tr.status,
+      u.name AS user_name, u.id AS user_id
+    FROM time_records tr
+    JOIN users u ON u.id = tr.user_id
+    WHERE DATE(tr.recorded_at AT TIME ZONE 'America/Sao_Paulo') BETWEEN '${start}' AND '${end}'
+    ORDER BY u.name ASC, tr.recorded_at ASC
+  `));
+
+  type Row = { id: number; type: string; recorded_at: string; status: string; user_name: string; user_id: number };
+  const allRows = rows.rows as Row[];
+
+  // Group by user → date → records
+  const byUserDate: Record<string, Record<string, Row[]>> = {};
+  for (const r of allRows) {
+    const dateStr = new Date(r.recorded_at).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
+    const key = String(r.user_id);
+    if (!byUserDate[key]) byUserDate[key] = {};
+    if (!byUserDate[key][dateStr]) byUserDate[key][dateStr] = [];
+    byUserDate[key][dateStr].push(r);
+  }
+
+  function calcDay(dayRecords: Row[]) {
+    const entrada = dayRecords.find(r => r.type === "entrada");
+    const saida = dayRecords.find(r => r.type === "saida");
+    const intInicio = dayRecords.find(r => r.type === "intervalo_inicio");
+    const intFim = dayRecords.find(r => r.type === "intervalo_fim");
+    if (!entrada) return { workedMinutes: null, complete: false, overtime: false };
+    if (!saida) return { workedMinutes: null, complete: false, overtime: false };
+    const totalMs = new Date(saida.recorded_at).getTime() - new Date(entrada.recorded_at).getTime();
+    let breakMs = 0;
+    if (intInicio && intFim) {
+      breakMs = Math.max(0, new Date(intFim.recorded_at).getTime() - new Date(intInicio.recorded_at).getTime());
+    }
+    const workedMinutes = Math.round((totalMs - breakMs) / 60000);
+    const overtime = workedMinutes > 480;
+    return { workedMinutes, complete: true, overtime };
+  }
+
+  const result = Object.entries(byUserDate).map(([uid, dateMap]) => {
+    const name = allRows.find(r => String(r.user_id) === uid)?.user_name ?? "";
+    const days = Object.entries(dateMap).map(([date, dayRecs]) => {
+      const { workedMinutes, complete, overtime } = calcDay(dayRecs);
+      return { date, records: dayRecs.length, workedMinutes, complete, overtime };
+    });
+    const totalMinutes = days.reduce((s, d) => s + (d.workedMinutes ?? 0), 0);
+    return { userId: Number(uid), name, days, totalMinutes };
+  });
+
+  res.json(result);
+});
+
+// ─── GET /api/ponto/export — CSV export for a date range ─────────────────────
+router.get("/ponto/export", requireAuth, async (req, res): Promise<void> => {
+  const userId = req.session!.userId!;
+  const [me] = await db.select().from(usersTable).where(eq(usersTable.id, userId));
+  if (me?.role !== "master") { res.status(403).json({ error: "Sem permissão" }); return; }
+
+  const { startDate, endDate } = req.query as { startDate?: string; endDate?: string };
+  const start = startDate || new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const end = endDate || new Date().toISOString().slice(0, 10);
+
+  const rows = await db.execute(sql.raw(`
+    SELECT
+      tr.type, tr.recorded_at,
+      u.name AS user_name, u.id AS user_id
+    FROM time_records tr
+    JOIN users u ON u.id = tr.user_id
+    WHERE DATE(tr.recorded_at AT TIME ZONE 'America/Sao_Paulo') BETWEEN '${start}' AND '${end}'
+    ORDER BY u.name ASC, tr.recorded_at ASC
+  `));
+
+  type Row = { type: string; recorded_at: string; user_name: string; user_id: number };
+  const allRows = rows.rows as Row[];
+
+  // Group by user → date
+  const byUserDate: Record<string, Record<string, Row[]>> = {};
+  for (const r of allRows) {
+    const dateStr = new Date(r.recorded_at).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
+    const key = `${r.user_id}|${r.user_name}`;
+    if (!byUserDate[key]) byUserDate[key] = {};
+    if (!byUserDate[key][dateStr]) byUserDate[key][dateStr] = [];
+    byUserDate[key][dateStr].push(r);
+  }
+
+  function fmtTime(r: Row | undefined) {
+    if (!r) return "";
+    return new Date(r.recorded_at).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" });
+  }
+
+  const lines: string[] = ["Nome,Data,Entrada,Saída Almoço,Retorno Almoço,Saída,Total Horas,Status"];
+  for (const [key, dateMap] of Object.entries(byUserDate)) {
+    const name = key.split("|")[1];
+    for (const [date, dayRecs] of Object.entries(dateMap)) {
+      const entrada = dayRecs.find(r => r.type === "entrada");
+      const saida = dayRecs.find(r => r.type === "saida");
+      const intInicio = dayRecs.find(r => r.type === "intervalo_inicio");
+      const intFim = dayRecs.find(r => r.type === "intervalo_fim");
+      let totalHoras = "";
+      let status = "Incompleto";
+      if (entrada && saida) {
+        const totalMs = new Date(saida.recorded_at).getTime() - new Date(entrada.recorded_at).getTime();
+        let breakMs = 0;
+        if (intInicio && intFim) breakMs = Math.max(0, new Date(intFim.recorded_at).getTime() - new Date(intInicio.recorded_at).getTime());
+        const mins = Math.round((totalMs - breakMs) / 60000);
+        totalHoras = `${Math.floor(mins / 60)}h${String(mins % 60).padStart(2, "0")}`;
+        status = mins > 480 ? "Hora Extra" : "Completo";
+      }
+      lines.push(`"${name}","${date}","${fmtTime(entrada)}","${fmtTime(intInicio)}","${fmtTime(intFim)}","${fmtTime(saida)}","${totalHoras}","${status}"`);
+    }
+  }
+
+  const csv = lines.join("\n");
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="ponto_${start}_${end}.csv"`);
+  res.send("\uFEFF" + csv);
+});
+
 // ─── Geocode address via Nominatim (proxied to add User-Agent) ────────────────
 // Accepts: ?street=...&city=...&state=...  OR  ?q=... (free text fallback)
 router.get("/ponto/geocode", requireAuth, async (req, res) => {

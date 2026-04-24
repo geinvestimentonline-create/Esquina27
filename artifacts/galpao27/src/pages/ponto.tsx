@@ -7,7 +7,8 @@ import { useToast } from "@/hooks/use-toast";
 import {
   LogIn, LogOut, Coffee, RotateCcw,
   Clock, MapPin, Navigation, Loader2, Settings, X,
-  RefreshCw, Users, ShieldCheck, Timer, AlertTriangle
+  RefreshCw, Users, ShieldCheck, Timer, AlertTriangle,
+  Trash2, Pencil, Check, Download, UserX, BarChart2
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { format, parseISO } from "date-fns";
@@ -37,6 +38,17 @@ interface TimeRecord {
   notes?: string;
   userName?: string;
   userId?: number;
+}
+
+interface UserItem { id: number; name: string; }
+
+interface ReportDay { date: string; records: number; workedMinutes: number | null; complete: boolean; overtime: boolean; }
+interface ReportUser { userId: number; name: string; days: ReportDay[]; totalMinutes: number; }
+
+function fmtMinutes(m: number): string {
+  const h = Math.floor(m / 60);
+  const min = m % 60;
+  return `${h}h${String(min).padStart(2, "0")}`;
 }
 
 // ─── API helpers ──────────────────────────────────────────────────────────────
@@ -367,25 +379,28 @@ function HistoryList() {
 
 // ─── Admin view (master only) ─────────────────────────────────────────────────
 function AdminView({ onClose }: { onClose: () => void }) {
-  const [activeTab, setActiveTab] = useState<"equipe" | "qr" | "local">("equipe");
+  const [activeTab, setActiveTab] = useState<"equipe" | "relatorio" | "qr" | "local">("equipe");
+
+  const TAB_LABELS: Record<string, string> = { equipe: "Equipe", relatorio: "Relatório", qr: "QR Code", local: "Localização" };
 
   return (
     <div className="space-y-4">
-      <div className="flex gap-1 bg-card border border-card-border rounded-xl p-1">
-        {(["equipe", "qr", "local"] as const).map(t => (
+      <div className="grid grid-cols-4 gap-1 bg-card border border-card-border rounded-xl p-1">
+        {(["equipe", "relatorio", "qr", "local"] as const).map(t => (
           <button
             key={t} type="button" onClick={() => setActiveTab(t)}
             className={cn(
-              "flex-1 text-xs py-2 px-2 rounded-lg font-medium transition-colors",
+              "text-[11px] py-2 px-1 rounded-lg font-medium transition-colors",
               activeTab === t ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
             )}
           >
-            {t === "equipe" ? "Equipe" : t === "qr" ? "QR Code" : "Localização"}
+            {TAB_LABELS[t]}
           </button>
         ))}
       </div>
 
       {activeTab === "equipe" && <TeamPanel />}
+      {activeTab === "relatorio" && <RelatorioPanel />}
       {activeTab === "qr" && <QRPanel />}
       {activeTab === "local" && <LocationPanel onDone={onClose} />}
     </div>
@@ -395,13 +410,30 @@ function AdminView({ onClose }: { onClose: () => void }) {
 // ─── Team panel ────────────────────────────────────────────────────────────────
 function TeamPanel() {
   const qc = useQueryClient();
+  const { toast } = useToast();
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editTime, setEditTime] = useState("");
+  const [editType, setEditType] = useState("");
+  const [exportStart, setExportStart] = useState(() => {
+    const d = new Date(); d.setDate(1);
+    return d.toISOString().slice(0, 10);
+  });
+  const [exportEnd, setExportEnd] = useState(new Date().toISOString().slice(0, 10));
 
   const { data: records = [], isLoading } = useQuery<TimeRecord[]>({
     queryKey: ["ponto-admin", date],
     queryFn: () => apiFetch(`/api/ponto/admin?date=${date}`),
     refetchInterval: 30000,
   });
+
+  const { data: allUsers = [] } = useQuery<UserItem[]>({
+    queryKey: ["ponto-all-users"],
+    queryFn: () => apiFetch("/api/ponto/all-users"),
+  });
+
+  const usersWithRecords = new Set(records.map(r => r.userId));
+  const absentUsers = allUsers.filter(u => !usersWithRecords.has(u.id));
 
   const byUser = records.reduce<Record<string, { name: string; records: TimeRecord[] }>>((acc, r) => {
     const key = String(r.userId);
@@ -410,8 +442,52 @@ function TeamPanel() {
     return acc;
   }, {});
 
+  async function deleteRecord(id: number) {
+    try {
+      await apiFetch(`/api/ponto/records/${id}`, { method: "DELETE" });
+      qc.invalidateQueries({ queryKey: ["ponto-admin", date] });
+      toast({ title: "Registro excluído" });
+    } catch (e: unknown) {
+      toast({ title: "Erro ao excluir", description: (e as Error).message, variant: "destructive" });
+    }
+  }
+
+  async function saveEdit(r: TimeRecord) {
+    try {
+      const dateStr = r.recordedAt.slice(0, 10);
+      await apiFetch(`/api/ponto/records/${r.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: editType || r.type,
+          recordedAt: `${dateStr}T${editTime}:00.000Z`,
+        }),
+      });
+      setEditingId(null);
+      qc.invalidateQueries({ queryKey: ["ponto-admin", date] });
+      toast({ title: "Registro atualizado" });
+    } catch (e: unknown) {
+      toast({ title: "Erro ao salvar", description: (e as Error).message, variant: "destructive" });
+    }
+  }
+
+  function startEdit(r: TimeRecord) {
+    setEditingId(r.id);
+    setEditTime(format(parseISO(r.recordedAt), "HH:mm"));
+    setEditType(r.type);
+  }
+
+  function downloadCsv() {
+    const url = `/api/ponto/export?startDate=${exportStart}&endDate=${exportEnd}`;
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `ponto_${exportStart}_${exportEnd}.csv`;
+    a.click();
+  }
+
   return (
     <div className="space-y-4">
+      {/* Date + refresh */}
       <div className="flex items-center gap-2">
         <input
           type="date" value={date} onChange={e => setDate(e.target.value)}
@@ -422,11 +498,26 @@ function TeamPanel() {
         </Button>
       </div>
 
+      {/* Absent users */}
+      {absentUsers.length > 0 && (
+        <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl p-3">
+          <p className="text-xs font-semibold text-amber-400 flex items-center gap-1.5 mb-2">
+            <UserX size={13} /> Sem registro hoje ({absentUsers.length})
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {absentUsers.map(u => (
+              <span key={u.id} className="text-xs bg-amber-500/20 text-amber-300 rounded-full px-2 py-0.5">{u.name}</span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Records by user */}
       {isLoading ? (
         <div className="text-center text-muted-foreground py-8 text-sm">Carregando...</div>
       ) : Object.keys(byUser).length === 0 ? (
-        <div className="text-center py-12 text-muted-foreground text-sm">
-          <Users size={36} className="mx-auto mb-3 opacity-30" />
+        <div className="text-center py-8 text-muted-foreground text-sm">
+          <Users size={32} className="mx-auto mb-2 opacity-30" />
           <p>Nenhum registro nesta data</p>
         </div>
       ) : (
@@ -439,23 +530,161 @@ function TeamPanel() {
               <p className="font-semibold text-foreground text-sm">{name}</p>
               <span className="ml-auto text-xs text-muted-foreground">{userRecs.length} reg.</span>
             </div>
-            <div className="space-y-1.5 pt-1 border-t border-border/50">
+            <div className="space-y-1 pt-1 border-t border-border/50">
               {userRecs.map(r => {
                 const tl = TYPE_META[r.type];
                 const sl = STATUS_LABELS[r.status] ?? STATUS_LABELS.ok;
+                const isEditing = editingId === r.id;
                 return (
-                  <div key={r.id} className="flex items-center gap-2 text-sm">
+                  <div key={r.id} className="flex items-center gap-1.5 text-sm py-0.5">
                     <span className={tl?.color}>{tl?.icon}</span>
-                    <span className="text-foreground">{tl?.label}</span>
-                    {r.status !== "ok" && <AlertTriangle size={12} className={cn("ml-0.5", sl.color)} />}
-                    <span className="text-muted-foreground ml-auto font-mono">{format(parseISO(r.recordedAt), "HH:mm")}</span>
-                    <span className={cn("text-xs", sl.color)}>{sl.label}</span>
+                    {isEditing ? (
+                      <>
+                        <select
+                          value={editType}
+                          onChange={e => setEditType(e.target.value)}
+                          className="bg-background border border-border rounded px-1 py-0.5 text-xs"
+                        >
+                          <option value="entrada">Entrada</option>
+                          <option value="intervalo_inicio">Saída Almoço</option>
+                          <option value="intervalo_fim">Retorno Almoço</option>
+                          <option value="saida">Saída</option>
+                        </select>
+                        <input
+                          type="time" value={editTime} onChange={e => setEditTime(e.target.value)}
+                          className="bg-background border border-border rounded px-1 py-0.5 text-xs font-mono w-20"
+                        />
+                        <button onClick={() => saveEdit(r)} className="text-emerald-400 hover:text-emerald-300 ml-auto"><Check size={13} /></button>
+                        <button onClick={() => setEditingId(null)} className="text-muted-foreground hover:text-foreground"><X size={13} /></button>
+                      </>
+                    ) : (
+                      <>
+                        <span className="text-foreground text-xs">{tl?.label}</span>
+                        {r.status !== "ok" && <AlertTriangle size={11} className={cn(sl.color)} />}
+                        <span className="text-muted-foreground ml-auto font-mono text-xs">{format(parseISO(r.recordedAt), "HH:mm")}</span>
+                        <button onClick={() => startEdit(r)} className="text-muted-foreground hover:text-primary ml-1"><Pencil size={12} /></button>
+                        <button onClick={() => deleteRecord(r.id)} className="text-muted-foreground hover:text-red-400"><Trash2 size={12} /></button>
+                      </>
+                    )}
                   </div>
                 );
               })}
             </div>
           </div>
         ))
+      )}
+
+      {/* CSV Export */}
+      <div className="bg-card border border-card-border rounded-xl p-4 space-y-3">
+        <p className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+          <Download size={13} /> Exportar CSV
+        </p>
+        <div className="flex gap-2">
+          <input type="date" value={exportStart} onChange={e => setExportStart(e.target.value)}
+            className="flex-1 bg-background border border-border rounded-lg px-2 py-1.5 text-xs" />
+          <input type="date" value={exportEnd} onChange={e => setExportEnd(e.target.value)}
+            className="flex-1 bg-background border border-border rounded-lg px-2 py-1.5 text-xs" />
+        </div>
+        <Button size="sm" className="w-full gap-2" onClick={downloadCsv}>
+          <Download size={14} /> Baixar planilha
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+// ─── Report panel ──────────────────────────────────────────────────────────────
+function RelatorioPanel() {
+  const [period, setPeriod] = useState<"week" | "month">("week");
+
+  const getRange = () => {
+    const end = new Date().toISOString().slice(0, 10);
+    const d = new Date();
+    if (period === "week") d.setDate(d.getDate() - 6);
+    else d.setDate(1);
+    return { startDate: d.toISOString().slice(0, 10), endDate: end };
+  };
+
+  const range = getRange();
+
+  const { data: report = [], isLoading } = useQuery<ReportUser[]>({
+    queryKey: ["ponto-report", period],
+    queryFn: () => apiFetch(`/api/ponto/report?startDate=${range.startDate}&endDate=${range.endDate}`),
+    refetchInterval: 60000,
+  });
+
+  const STANDARD_MINS = 480; // 8h
+
+  return (
+    <div className="space-y-4">
+      {/* Period toggle */}
+      <div className="flex gap-1 bg-background border border-border rounded-xl p-1">
+        {(["week", "month"] as const).map(p => (
+          <button key={p} type="button" onClick={() => setPeriod(p)}
+            className={cn("flex-1 text-xs py-1.5 rounded-lg font-medium transition-colors",
+              period === p ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>
+            {p === "week" ? "Última semana" : "Este mês"}
+          </button>
+        ))}
+      </div>
+
+      {isLoading ? (
+        <div className="text-center text-muted-foreground py-8 text-sm">Carregando...</div>
+      ) : report.length === 0 ? (
+        <div className="text-center py-10 text-muted-foreground text-sm">
+          <BarChart2 size={32} className="mx-auto mb-2 opacity-30" />
+          <p>Sem dados no período</p>
+        </div>
+      ) : (
+        report.map(user => {
+          const completeDays = user.days.filter(d => d.complete).length;
+          const incompleteDays = user.days.filter(d => !d.complete).length;
+          const overtimeDays = user.days.filter(d => d.overtime).length;
+          const expectedMins = completeDays * STANDARD_MINS;
+          const diffMins = user.totalMinutes - expectedMins;
+          return (
+            <div key={user.userId} className="bg-card border border-card-border rounded-xl p-4 space-y-3">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-full bg-primary/20 flex items-center justify-center text-xs font-bold text-primary">
+                  {user.name[0]?.toUpperCase()}
+                </div>
+                <p className="font-semibold text-foreground text-sm">{user.name}</p>
+                <span className="ml-auto text-sm font-mono font-bold text-foreground">{fmtMinutes(user.totalMinutes)}</span>
+              </div>
+
+              {/* Summary badges */}
+              <div className="flex flex-wrap gap-1.5">
+                <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400">{completeDays}d completos</span>
+                {incompleteDays > 0 && <span className="text-xs px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400">{incompleteDays}d incompletos</span>}
+                {overtimeDays > 0 && <span className="text-xs px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-400">{overtimeDays}d hora extra</span>}
+                {diffMins !== 0 && (
+                  <span className={cn("text-xs px-2 py-0.5 rounded-full", diffMins > 0 ? "bg-blue-500/15 text-blue-400" : "bg-red-500/15 text-red-400")}>
+                    {diffMins > 0 ? "+" : ""}{fmtMinutes(Math.abs(diffMins))} vs padrão
+                  </span>
+                )}
+              </div>
+
+              {/* Per-day breakdown */}
+              <div className="space-y-1 pt-1 border-t border-border/50">
+                {user.days.map(d => (
+                  <div key={d.date} className="flex items-center text-xs gap-2">
+                    <span className="text-muted-foreground w-20 shrink-0">{d.date}</span>
+                    {d.complete ? (
+                      <>
+                        <span className="font-mono font-semibold text-foreground">{fmtMinutes(d.workedMinutes!)}</span>
+                        {d.overtime && <span className="text-blue-400 text-[10px]">hora extra</span>}
+                      </>
+                    ) : (
+                      <span className="text-amber-400 flex items-center gap-1">
+                        <AlertTriangle size={10} /> Incompleto ({d.records} reg.)
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })
       )}
     </div>
   );
