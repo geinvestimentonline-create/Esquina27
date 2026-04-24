@@ -165,7 +165,8 @@ function ClockInView() {
 
   const today = new Date().toDateString();
   const todayOnly = todayRecords.filter(r => new Date(r.recordedAt).toDateString() === today);
-  const type = nextType(todayOnly);
+  const todayAsc = [...todayOnly].sort((a, b) => new Date(a.recordedAt).getTime() - new Date(b.recordedAt).getTime());
+  const type = nextType(todayAsc);
   const meta = TYPE_META[type];
 
   // Poll GPS distance if location configured
